@@ -1,15 +1,17 @@
 import React, { createContext, useContext, useState, useEffect, useRef, useCallback } from 'react';
 import { startOfMonth, endOfMonth, startOfWeek, endOfWeek, format } from 'date-fns';
+import { Capacitor } from '@capacitor/core';
 import { useAuth } from './AuthContext';
 import { getMyHabits, getRangeLogs } from '../services/habitService';
 import { getTasksRange, getNotesRange, getAllTasks } from '../services/dailyService';
 import { getGoogleEventsForMonth } from '../services/googleService';
 import { getAppSettings, saveAppSettings } from '../services/settingsService';
+import { syncWidgetsData } from '../services/widgetBridge';
 import type { Habit, Task, DayNote, AppSettings } from '../types';
 import { supabase } from '../services/supabase';
-import { syncWidgetsData } from '../services/widgetBridge';
 
 const THEME_CACHE_KEY = 'mybuddy_theme_cache';
+const GOOGLE_EVENTS_CACHE_KEY = 'mybuddy_google_events_cache';
 
 interface DataContextType {
   habits: Habit[];
@@ -40,9 +42,17 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [tasks, setTasks] = useState<Task[]>([]);
   const [allTasks, setAllTasks] = useState<Task[]>([]);
   const [notes, setNotes] = useState<DayNote[]>([]);
-  const [googleEvents, setGoogleEvents] = useState<any[]>([]);
 
-  // Leemos el tema desde localStorage para que no parpadee en blanco al abrir
+  // Inicializamos los eventos desde caché para que nunca aparezcan vacíos aunque expire el token de 1h de Google
+  const [googleEvents, setGoogleEvents] = useState<any[]>(() => {
+    try {
+      const cached = localStorage.getItem(GOOGLE_EVENTS_CACHE_KEY);
+      return cached ? JSON.parse(cached) : [];
+    } catch {
+      return [];
+    }
+  });
+
   const [appSettings, setAppSettingsState] = useState<AppSettings>(() => {
     const cachedTheme = (localStorage.getItem(THEME_CACHE_KEY) as 'light' | 'dark') || 'dark';
     return {
@@ -53,26 +63,19 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     };
   });
 
-  // Evita disparar dos cargas idénticas al mismo tiempo
   const isFetchingRef = useRef(false);
 
+  // Reconexión manual (En Android usa mybuddy://auth-callback para volver directo a la app)
   const reconnectGoogleCalendar = useCallback(async () => {
     if (!user) return;
-    const cleanUrl = window.location.origin + window.location.pathname;
-    const lastRedirect = sessionStorage.getItem('lastGoogleRedirect');
-    const now = Date.now();
+    const redirectUrl = Capacitor.isNativePlatform()
+      ? 'mybuddy://auth-callback'
+      : window.location.origin + window.location.pathname;
 
-    // Si ya redirigimos hace menos de 30 segundos, no forzamos otra redirección
-    if (lastRedirect && now - parseInt(lastRedirect, 10) < 30000) {
-      console.warn('⏳ Redirección reciente detectada, evitando doble recarga.');
-      return;
-    }
-
-    sessionStorage.setItem('lastGoogleRedirect', now.toString());
     await supabase.auth.signInWithOAuth({
       provider: 'google',
       options: {
-        redirectTo: cleanUrl,
+        redirectTo: redirectUrl,
         scopes: 'https://www.googleapis.com/auth/calendar',
         queryParams: {
           access_type: 'offline',
@@ -95,7 +98,6 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     const activeGoogleToken = session?.provider_token || googleToken;
 
     try {
-      // 1. Cargamos SIEMPRE los datos de Supabase al instante (sin bloquear por Google)
       const [
         fetchedHabits,
         fetchedLogs,
@@ -122,24 +124,17 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       }
       setAllTasks(fetchedAllTasks);
 
-      // 2. Cargamos Google Calendar en paralelo / separado si tenemos token válido
+      // Si el token de Google está activo, refrescamos eventos y los guardamos en caché.
+      // Si expiró, mantenemos los eventos cacheados sin abrir el navegador a la fuerza.
       if (activeGoogleToken) {
         try {
           const events = await getGoogleEventsForMonth(activeGoogleToken, start, end);
-          setGoogleEvents(events || []);
-          sessionStorage.removeItem('lastGoogleRedirect');
+          const safeEvents = events || [];
+          setGoogleEvents(safeEvents);
+          localStorage.setItem(GOOGLE_EVENTS_CACHE_KEY, JSON.stringify(safeEvents));
         } catch (gError: any) {
-          console.warn('⚠️ Token de Google vencido:', gError.message);
+          console.warn('⚠️ Token de Google vencido, usando eventos en caché:', gError.message);
           clearGoogleToken();
-          setGoogleEvents([]);
-        }
-      } else {
-        // Si no hay token en caché y nunca hemos redirigido en esta sesión del navegador,
-        // hacemos 1 sola sincronización silenciosa
-        const hasAttemptedThisSession = sessionStorage.getItem('googleSyncAttempted');
-        if (!hasAttemptedThisSession) {
-          sessionStorage.setItem('googleSyncAttempted', 'true');
-          reconnectGoogleCalendar();
         }
       }
     } catch (error) {
@@ -148,9 +143,14 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setLoading(false);
       isFetchingRef.current = false;
     }
-  }, [user?.id, format(currentMonthView, 'yyyy-MM'), session?.provider_token, googleToken, clearGoogleToken, reconnectGoogleCalendar]);
+  }, [
+    user?.id,
+    format(currentMonthView, 'yyyy-MM'),
+    session?.provider_token,
+    googleToken,
+    clearGoogleToken,
+  ]);
 
-  // Dependemos SOLO del ID del usuario y del mes actual ('yyyy-MM'), no del objeto session entero
   useEffect(() => {
     loadMonthData();
   }, [loadMonthData]);
@@ -163,9 +163,9 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   }, [appSettings.theme]);
 
-  // Sincronizar automáticamente con los Widgets de Android cuando cambian los datos
+  // Sincronizar con los Widgets de Android
   useEffect(() => {
-    if (!user?.id) return;
+    if (!user?.id || loading) return;
     syncWidgetsData({
       habits,
       habitLogs,
@@ -174,7 +174,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       accessToken: session?.access_token || null,
       userId: user.id,
     });
-  }, [habits, habitLogs, tasks, googleEvents, session?.access_token, user?.id]);
+  }, [habits, habitLogs, tasks, googleEvents, session?.access_token, user?.id, loading]);
 
   const updateAppSettings = async (newSettings: AppSettings) => {
     setAppSettingsState(newSettings);

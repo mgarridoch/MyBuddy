@@ -33,22 +33,21 @@ public class MyBuddyDayWidget extends AppWidgetProvider {
         List<String> lines = new ArrayList<>();
 
         if (daySummary != null) {
+            // 1. Mostramos SOLO las rutinas pendientes (las completadas se ocultan para dar espacio)
             JSONArray habitsArr = daySummary.optJSONArray("habits");
             if (habitsArr != null) {
-                int maxH = Math.min(habitsArr.length(), 4);
-                for (int i = 0; i < maxH; i++) {
+                for (int i = 0; i < habitsArr.length(); i++) {
                     JSONObject h = habitsArr.optJSONObject(i);
-                    if (h != null) {
-                        String check = h.optBoolean("done") ? "☑" : "☐";
-                        lines.add(check + " " + h.optString("name", ""));
+                    if (h != null && !h.optBoolean("done")) {
+                        lines.add("☐ " + h.optString("name", ""));
                     }
                 }
             }
 
+            // 2. Mostramos todas las tareas pendientes de hoy
             JSONArray tasksArr = daySummary.optJSONArray("pendingTasks");
             if (tasksArr != null) {
-                int maxT = Math.min(tasksArr.length(), 3);
-                for (int i = 0; i < maxT; i++) {
+                for (int i = 0; i < tasksArr.length(); i++) {
                     JSONObject t = tasksArr.optJSONObject(i);
                     if (t != null) {
                         lines.add("• " + t.optString("title", ""));
@@ -61,7 +60,7 @@ public class MyBuddyDayWidget extends AppWidgetProvider {
         if (snapshot == null) {
             bodyText = "Abre MyBuddy para sincronizar tu día...";
         } else if (lines.isEmpty()) {
-            bodyText = "✨ Todo al día por hoy";
+            bodyText = "✨ ¡Todo completado por hoy!";
         } else {
             StringBuilder sb = new StringBuilder();
             for (int i = 0; i < lines.size(); i++) {

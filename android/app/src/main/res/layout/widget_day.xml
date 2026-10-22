@@ -60,14 +60,15 @@
         android:progressBackgroundTint="#2D2D44"
         android:progressTint="#9381FF" />
 
-    <!-- Lista de Rutinas y Tareas -->
+    <!-- Lista de Rutinas y Tareas (Ahora ocupa TODO el alto disponible) -->
     <TextView
         android:id="@+id/day_items_text"
         android:layout_width="match_parent"
-        android:layout_height="wrap_content"
+        android:layout_height="0dp"
+        android:layout_weight="1"
         android:ellipsize="end"
         android:lineSpacingExtra="2dp"
-        android:maxLines="6"
+        android:maxLines="14"
         android:text="Sincronizando..."
         android:textColor="#E6E6E6"
         android:textSize="11.5sp" />
