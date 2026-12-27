@@ -23,15 +23,24 @@ public class MyBuddyGymWidget extends AppWidgetProvider {
         JSONObject snapshot = WidgetDataHelper.getSnapshot(context);
         JSONObject gym = snapshot != null ? snapshot.optJSONObject("gymSummary") : null;
 
-        int count = gym != null ? gym.optInt("workoutsThisMonth", 0) : 0;
+        int rawCount = gym != null ? gym.optInt("workoutsThisMonth", 0) : 0;
+        int count = WidgetDataHelper.isSnapshotFromCurrentMonth(snapshot) ? rawCount : 0;
         String activeTitle = gym != null ? gym.optString("activeWorkoutTitle", "") : "";
-        String lastRoutine = gym != null ? gym.optString("lastRoutineName", "Tu Gimnasio") : "Tu Gimnasio";
+        String lastRoutine = gym != null ? gym.optString("lastRoutineName", "") : "";
 
         boolean isTrainingNow = !activeTitle.isEmpty() && !"null".equals(activeTitle);
+        boolean hasLastRoutine = !lastRoutine.isEmpty()
+            && !"null".equals(lastRoutine)
+            && !"Entrenar ahora".equals(lastRoutine);
 
-        String statusText = isTrainingNow
-            ? "⚡ En curso: " + activeTitle
-            : "Próxima: " + lastRoutine;
+        String statusText;
+        if (isTrainingNow) {
+            statusText = "⚡ En curso: " + activeTitle;
+        } else if (hasLastRoutine) {
+            statusText = "Último: " + lastRoutine;
+        } else {
+            statusText = "Listo para entrenar";
+        }
 
         String btnText = isTrainingNow
             ? "▶ CONTINUAR ENTRENO"

@@ -24,8 +24,9 @@ public class MyBuddyAgendaWidget extends AppWidgetProvider {
     @Override
     public void onUpdate(Context context, AppWidgetManager appWidgetManager, int[] appWidgetIds) {
         JSONObject snapshot = WidgetDataHelper.getSnapshot(context);
-        String dateStr = snapshot != null ? snapshot.optString("dateStr", "") : "";
-        JSONObject agenda = snapshot != null ? snapshot.optJSONObject("agendaSummary") : null;
+        boolean isFromToday = WidgetDataHelper.isSnapshotFromToday(snapshot);
+        String dateStr = WidgetDataHelper.getTodayDateStr();
+        JSONObject agenda = isFromToday ? snapshot.optJSONObject("agendaSummary") : null;
         JSONArray eventsArr = agenda != null ? agenda.optJSONArray("events") : null;
 
         List<String> lines = new ArrayList<>();
@@ -48,6 +49,8 @@ public class MyBuddyAgendaWidget extends AppWidgetProvider {
         String bodyText;
         if (snapshot == null) {
             bodyText = "Abre MyBuddy para sincronizar agenda";
+        } else if (!isFromToday) {
+            bodyText = "Nuevo día · Abre MyBuddy para sincronizar agenda";
         } else if (lines.isEmpty()) {
             bodyText = "Sin eventos programados para hoy";
         } else {

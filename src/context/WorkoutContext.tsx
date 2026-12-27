@@ -1,20 +1,29 @@
 import React, { createContext, useContext, useState, useEffect, useRef } from 'react';
 import type { Routine, RoutineExercise, Exercise } from '../types';
 import { supabase } from '../services/supabase';
+import { syncGymWidgetData } from '../services/widgetBridge';
+import { useData } from './DataContext';
+
+export interface ActiveSessionLog {
+  done: boolean;
+  weight: number;
+  reps: string;
+  exerciseId: number;
+}
 
 export interface ActiveSession {
   routineId: number;
   routineTitle: string;
   startTime: string; // ISO string
   exercises: (RoutineExercise & { exercise: Exercise })[];
-  logs: Record<number, { done: boolean; weight: number; reps: string; exerciseId: number }>;
+  logs: Record<number, ActiveSessionLog>;
 }
 
 interface WorkoutContextType {
   activeSession: ActiveSession | null;
   elapsedSeconds: number;
-  startWorkout: (routine: Routine, details: any[]) => void;
-  updateLog: (index: number, data: any) => void;
+  startWorkout: (routine: Routine, details: RoutineExercise[]) => void;
+  updateLog: (index: number, data: Partial<ActiveSessionLog>) => void;
   finishWorkout: () => Promise<boolean>;
   cancelWorkout: () => void;
 }
@@ -24,6 +33,8 @@ const WorkoutContext = createContext<WorkoutContextType | undefined>(undefined);
 const LOCAL_STORAGE_KEY = 'mybuddy_active_workout';
 
 export const WorkoutProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const { refreshData } = useData();
+
   const [activeSession, setActiveSession] = useState<ActiveSession | null>(() => {
     try {
       const saved = localStorage.getItem(LOCAL_STORAGE_KEY);
@@ -44,6 +55,13 @@ export const WorkoutProvider: React.FC<{ children: React.ReactNode }> = ({ child
       localStorage.removeItem(LOCAL_STORAGE_KEY);
     }
   }, [activeSession]);
+
+  // Sincronizar estado de entreno activo con el Widget de Gym en Android
+  useEffect(() => {
+    void syncGymWidgetData({
+      activeWorkoutTitle: activeSession?.routineTitle ?? null,
+    });
+  }, [activeSession?.routineTitle]);
 
   // Cronómetro: depende SOLO de startTime para no reiniciarse al editar pesos/checks
   useEffect(() => {
@@ -68,12 +86,15 @@ export const WorkoutProvider: React.FC<{ children: React.ReactNode }> = ({ child
     };
   }, [activeSession?.startTime]);
 
-  const startWorkout = (routine: Routine, exercises: any[]) => {
+  const startWorkout = (routine: Routine, exercises: RoutineExercise[]) => {
+    const validExercises = exercises.filter(
+      (ex): ex is RoutineExercise & { exercise: Exercise } => Boolean(ex.exercise)
+    );
     const initialLogs: ActiveSession['logs'] = {};
-    exercises.forEach((ex, index) => {
+    validExercises.forEach((ex, index) => {
       initialLogs[index] = {
         done: false,
-        weight: ex.exercise?.last_weight || 0,
+        weight: ex.exercise.last_weight || 0,
         reps: ex.reps || '10',
         exerciseId: ex.exercise_id,
       };
@@ -83,14 +104,14 @@ export const WorkoutProvider: React.FC<{ children: React.ReactNode }> = ({ child
       routineId: routine.id,
       routineTitle: routine.name,
       startTime: new Date().toISOString(),
-      exercises,
+      exercises: validExercises,
       logs: initialLogs,
     };
 
     setActiveSession(newSession);
   };
 
-  const updateLog = (index: number, data: any) => {
+  const updateLog = (index: number, data: Partial<ActiveSessionLog>) => {
     setActiveSession((prev) => {
       if (!prev) return null;
       return {
@@ -171,7 +192,13 @@ export const WorkoutProvider: React.FC<{ children: React.ReactNode }> = ({ child
         if (logsError) throw logsError;
       }
 
+      const finishedTitle = activeSession.routineTitle;
       setActiveSession(null);
+      void syncGymWidgetData({
+        activeWorkoutTitle: null,
+        lastRoutineName: finishedTitle,
+      });
+      void refreshData();
       return true;
     } catch (error) {
       console.error('Error guardando entreno:', error);

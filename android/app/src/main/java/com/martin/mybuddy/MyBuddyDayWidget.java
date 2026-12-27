@@ -24,7 +24,8 @@ public class MyBuddyDayWidget extends AppWidgetProvider {
     @Override
     public void onUpdate(Context context, AppWidgetManager appWidgetManager, int[] appWidgetIds) {
         JSONObject snapshot = WidgetDataHelper.getSnapshot(context);
-        JSONObject daySummary = snapshot != null ? snapshot.optJSONObject("daySummary") : null;
+        boolean isFromToday = WidgetDataHelper.isSnapshotFromToday(snapshot);
+        JSONObject daySummary = isFromToday ? snapshot.optJSONObject("daySummary") : null;
 
         int done = daySummary != null ? daySummary.optInt("habitsDone", 0) : 0;
         int total = daySummary != null ? daySummary.optInt("habitsTotal", 0) : 0;
@@ -59,6 +60,8 @@ public class MyBuddyDayWidget extends AppWidgetProvider {
         String bodyText;
         if (snapshot == null) {
             bodyText = "Abre MyBuddy para sincronizar tu día...";
+        } else if (!isFromToday) {
+            bodyText = "Nuevo día · Abre MyBuddy para actualizar hoy";
         } else if (lines.isEmpty()) {
             bodyText = "✨ ¡Todo completado por hoy!";
         } else {

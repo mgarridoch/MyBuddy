@@ -16,30 +16,62 @@ import { WorkoutProvider } from './context/WorkoutContext';
 import { StatsPage } from './pages/Sports/StatsPage';
 import { TasksPage } from './pages/Tasks/TasksPage';
 import { App as CapApp } from '@capacitor/app';
+import { Capacitor } from '@capacitor/core';
 
+let lastHandledLaunchUrl: string | null = null;
 
+function extractWidgetDeepLinkPath(url: string): string | null {
+  try {
+    const parsed = new URL(url);
+    const path = parsed.searchParams.get('path');
+    if (path && path.startsWith('/') && !path.startsWith('//')) {
+      return path;
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+// Escucha cuando tocas un Widget (tanto en frío vía getLaunchUrl como en caliente vía appUrlOpen)
+const WidgetDeepLinkHandler = () => {
+  const navigate = useNavigate();
+
+  useEffect(() => {
+    if (!Capacitor.isNativePlatform()) return;
+
+    let active = true;
+
+    const navigateFromUrl = (url: string, replace = false) => {
+      const path = extractWidgetDeepLinkPath(url);
+      if (path && active) {
+        navigate(path, { replace });
+      }
+    };
+
+    CapApp.getLaunchUrl()
+      .then((launch) => {
+        if (launch?.url && launch.url !== lastHandledLaunchUrl) {
+          lastHandledLaunchUrl = launch.url;
+          navigateFromUrl(launch.url, true);
+        }
+      })
+      .catch(() => {});
+
+    const sub = CapApp.addListener('appUrlOpen', ({ url }) => {
+      navigateFromUrl(url);
+    });
+
+    return () => {
+      active = false;
+      sub.then((s) => s.remove());
+    };
+  }, [navigate]);
+
+  return null;
+};
 
 function App() {
-  // Escucha cuando tocas un Widget y navega con React Router a /sports o /
-  const WidgetDeepLinkHandler = () => {
-    const navigate = useNavigate();
-
-    useEffect(() => {
-      const sub = CapApp.addListener('appUrlOpen', ({ url }) => {
-        if (url.includes('?path=')) {
-          const path = new URL(url).searchParams.get('path');
-          if (path) {
-            navigate(path);
-          }
-        }
-      });
-      return () => {
-        sub.then((s) => s.remove());
-      };
-    }, [navigate]);
-
-    return null;
-  };
   return (
     <AuthProvider>
       <DataProvider>

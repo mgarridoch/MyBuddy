@@ -1,17 +1,27 @@
 import React, { createContext, useContext, useState, useEffect, useRef, useCallback } from 'react';
-import { startOfMonth, endOfMonth, startOfWeek, endOfWeek, format } from 'date-fns';
+import { startOfMonth, endOfMonth, startOfWeek, endOfWeek, format, isSameMonth } from 'date-fns';
 import { Capacitor } from '@capacitor/core';
 import { useAuth } from './AuthContext';
 import { getMyHabits, getRangeLogs } from '../services/habitService';
 import { getTasksRange, getNotesRange, getAllTasks } from '../services/dailyService';
-import { getGoogleEventsForMonth } from '../services/googleService';
+import { getGoogleEventsForMonth, type GoogleEventDisplay } from '../services/googleService';
 import { getAppSettings, saveAppSettings } from '../services/settingsService';
+import { getRecentWorkouts } from '../services/sportService';
 import { syncWidgetsData } from '../services/widgetBridge';
-import type { Habit, Task, DayNote, AppSettings } from '../types';
+import type { Habit, Task, DayNote, AppSettings, Workout } from '../types';
 import { supabase } from '../services/supabase';
 
 const THEME_CACHE_KEY = 'mybuddy_theme_cache';
 const GOOGLE_EVENTS_CACHE_KEY = 'mybuddy_google_events_cache';
+
+const readCachedGoogleEvents = (): GoogleEventDisplay[] => {
+  try {
+    const cached = localStorage.getItem(GOOGLE_EVENTS_CACHE_KEY);
+    return cached ? (JSON.parse(cached) as GoogleEventDisplay[]) : [];
+  } catch {
+    return [];
+  }
+};
 
 interface DataContextType {
   habits: Habit[];
@@ -19,7 +29,8 @@ interface DataContextType {
   tasks: Task[];
   allTasks: Task[];
   notes: DayNote[];
-  googleEvents: any[];
+  googleEvents: GoogleEventDisplay[];
+  recentWorkouts: Workout[];
   appSettings: AppSettings;
   updateAppSettings: (newSettings: AppSettings) => Promise<void>;
   loading: boolean;
@@ -38,20 +49,22 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [loading, setLoading] = useState(false);
 
   const [habits, setHabits] = useState<Habit[]>([]);
-  const [habitLogs, setHabitLogs] = useState<any[]>([]);
+  const [habitLogs, setHabitLogs] = useState<{ habit_id: number; date: string }[]>([]);
   const [tasks, setTasks] = useState<Task[]>([]);
   const [allTasks, setAllTasks] = useState<Task[]>([]);
   const [notes, setNotes] = useState<DayNote[]>([]);
+  const [recentWorkouts, setRecentWorkouts] = useState<Workout[]>([]);
+
+  // Datos exclusivos de HOY para los widgets: nunca se borran al navegar a otro mes en el calendario
+  const [todayHabitLogs, setTodayHabitLogs] = useState<{ habit_id: number; date: string }[]>([]);
+  const [todayGoogleEvents, setTodayGoogleEvents] = useState<GoogleEventDisplay[]>(() => {
+    const todayStr = format(new Date(), 'yyyy-MM-dd');
+    return readCachedGoogleEvents().filter((ev) => ev.date === todayStr);
+  });
+  const [hasLoadedTodayData, setHasLoadedTodayData] = useState(false);
 
   // Inicializamos los eventos desde caché para que nunca aparezcan vacíos aunque expire el token de 1h de Google
-  const [googleEvents, setGoogleEvents] = useState<any[]>(() => {
-    try {
-      const cached = localStorage.getItem(GOOGLE_EVENTS_CACHE_KEY);
-      return cached ? JSON.parse(cached) : [];
-    } catch {
-      return [];
-    }
-  });
+  const [googleEvents, setGoogleEvents] = useState<GoogleEventDisplay[]>(readCachedGoogleEvents);
 
   const [appSettings, setAppSettingsState] = useState<AppSettings>(() => {
     const cachedTheme = (localStorage.getItem(THEME_CACHE_KEY) as 'light' | 'dark') || 'dark';
@@ -64,6 +77,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
   });
 
   const isFetchingRef = useRef(false);
+  const currentMonthKey = format(currentMonthView, 'yyyy-MM');
 
   // Reconexión manual (En Android usa mybuddy://auth-callback para volver directo a la app)
   const reconnectGoogleCalendar = useCallback(async () => {
@@ -90,10 +104,19 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     isFetchingRef.current = true;
     setLoading(true);
 
-    const monthStart = startOfMonth(currentMonthView);
-    const monthEnd = endOfMonth(currentMonthView);
+    const [yearStr, monthStr] = currentMonthKey.split('-');
+    const viewMonthDate = new Date(Number(yearStr), Number(monthStr) - 1, 1);
+    const monthStart = startOfMonth(viewMonthDate);
+    const monthEnd = endOfMonth(viewMonthDate);
     const start = startOfWeek(monthStart, { weekStartsOn: 1 });
     const end = endOfWeek(monthEnd, { weekStartsOn: 1 });
+
+    const today = new Date();
+    const todayStr = format(today, 'yyyy-MM-dd');
+    const startStr = format(start, 'yyyy-MM-dd');
+    const endStr = format(end, 'yyyy-MM-dd');
+    const rangeIncludesToday = todayStr >= startStr && todayStr <= endStr;
+    const viewingCurrentMonth = isSameMonth(viewMonthDate, today);
 
     const activeGoogleToken = session?.provider_token || googleToken;
 
@@ -105,6 +128,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         fetchedNotes,
         fetchedSettings,
         fetchedAllTasks,
+        fetchedWorkouts,
       ] = await Promise.all([
         getMyHabits(),
         getRangeLogs(start, end),
@@ -112,6 +136,10 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         getNotesRange(start, end),
         getAppSettings(),
         getAllTasks(),
+        getRecentWorkouts(40).catch((err) => {
+          console.warn('No se pudieron cargar entrenamientos recientes:', err);
+          return null;
+        }),
       ]);
 
       setHabits(fetchedHabits);
@@ -123,6 +151,14 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         localStorage.setItem(THEME_CACHE_KEY, fetchedSettings.theme);
       }
       setAllTasks(fetchedAllTasks);
+      if (fetchedWorkouts) {
+        setRecentWorkouts(fetchedWorkouts);
+      }
+
+      if (rangeIncludesToday) {
+        setTodayHabitLogs(fetchedLogs.filter((log) => log.date === todayStr));
+        setHasLoadedTodayData(true);
+      }
 
       // Si el token de Google está activo, refrescamos eventos y los guardamos en caché.
       // Si expiró, mantenemos los eventos cacheados sin abrir el navegador a la fuerza.
@@ -131,9 +167,17 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
           const events = await getGoogleEventsForMonth(activeGoogleToken, start, end);
           const safeEvents = events || [];
           setGoogleEvents(safeEvents);
-          localStorage.setItem(GOOGLE_EVENTS_CACHE_KEY, JSON.stringify(safeEvents));
-        } catch (gError: any) {
-          console.warn('⚠️ Token de Google vencido, usando eventos en caché:', gError.message);
+
+          // Solo actualizamos el caché del mes actual y los eventos de HOY cuando el rango cubre HOY
+          if (viewingCurrentMonth) {
+            localStorage.setItem(GOOGLE_EVENTS_CACHE_KEY, JSON.stringify(safeEvents));
+          }
+          if (rangeIncludesToday) {
+            setTodayGoogleEvents(safeEvents.filter((ev) => ev.date === todayStr));
+          }
+        } catch (gError: unknown) {
+          const msg = gError instanceof Error ? gError.message : String(gError);
+          console.warn('⚠️ Token de Google vencido, usando eventos en caché:', msg);
           clearGoogleToken();
         }
       }
@@ -145,7 +189,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   }, [
     user?.id,
-    format(currentMonthView, 'yyyy-MM'),
+    currentMonthKey,
     session?.provider_token,
     googleToken,
     clearGoogleToken,
@@ -163,18 +207,37 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   }, [appSettings.theme]);
 
-  // Sincronizar con los Widgets de Android
+  // Sincronizar con los Widgets de Android usando SIEMPRE los datos de HOY (inmune a cambios de mes)
   useEffect(() => {
-    if (!user?.id || loading) return;
-    syncWidgetsData({
+    if (!user?.id || loading || !hasLoadedTodayData) return;
+
+    const monthStartMs = startOfMonth(new Date()).getTime();
+    const workoutsThisMonth = recentWorkouts.filter(
+      (w) => new Date(w.start_time).getTime() >= monthStartMs
+    ).length;
+    const lastRoutineName = recentWorkouts[0]?.routine_title || '';
+
+    void syncWidgetsData({
       habits,
-      habitLogs,
-      tasks,
-      googleEvents,
+      habitLogs: todayHabitLogs,
+      tasks: allTasks,
+      googleEvents: todayGoogleEvents,
       accessToken: session?.access_token || null,
       userId: user.id,
+      workoutsThisMonth,
+      lastRoutineName,
     });
-  }, [habits, habitLogs, tasks, googleEvents, session?.access_token, user?.id, loading]);
+  }, [
+    habits,
+    todayHabitLogs,
+    allTasks,
+    todayGoogleEvents,
+    recentWorkouts,
+    session?.access_token,
+    user?.id,
+    loading,
+    hasLoadedTodayData,
+  ]);
 
   const updateAppSettings = async (newSettings: AppSettings) => {
     setAppSettingsState(newSettings);
@@ -190,6 +253,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         tasks,
         notes,
         googleEvents,
+        recentWorkouts,
         appSettings,
         updateAppSettings,
         allTasks,

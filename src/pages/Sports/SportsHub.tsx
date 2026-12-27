@@ -13,21 +13,21 @@ import {
 } from 'lucide-react';
 import { Link, useNavigate } from 'react-router-dom';
 import { getRoutines, getRoutineDetails } from '../../services/sportService';
-import { supabase } from '../../services/supabase';
-import type { Routine, Workout } from '../../types';
+import type { Routine } from '../../types';
 import './SportsHub.css';
 import { DashboardLayout } from '../../components/DashboardLayout';
 import { SettingsModal } from '../../components/Settings/SettingsModal';
 import { useWorkout } from '../../context/WorkoutContext';
+import { useData } from '../../context/DataContext';
 import { startOfMonth, formatDistanceToNow } from 'date-fns';
 import { es } from 'date-fns/locale';
 
 export const SportsHub: React.FC = () => {
   const navigate = useNavigate();
   const { startWorkout, activeSession, elapsedSeconds } = useWorkout();
+  const { recentWorkouts } = useData();
 
   const [routines, setRoutines] = useState<Routine[]>([]);
-  const [recentWorkouts, setRecentWorkouts] = useState<Workout[]>([]);
   const [loading, setLoading] = useState(true);
   const [startingRoutineId, setStartingRoutineId] = useState<number | null>(null);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
@@ -36,20 +36,8 @@ export const SportsHub: React.FC = () => {
     const loadHubData = async () => {
       setLoading(true);
       try {
-        const [fetchedRoutines, workoutsRes] = await Promise.all([
-          getRoutines(),
-          supabase
-            .from('workouts')
-            .select('*')
-            .neq('routine_title', 'Ajuste Manual')
-            .order('start_time', { ascending: false })
-            .limit(20),
-        ]);
-
+        const fetchedRoutines = await getRoutines();
         setRoutines(fetchedRoutines);
-        if (workoutsRes.data) {
-          setRecentWorkouts(workoutsRes.data as Workout[]);
-        }
       } catch (e) {
         console.error('Error cargando SportsHub:', e);
       } finally {
@@ -92,8 +80,10 @@ export const SportsHub: React.FC = () => {
   };
 
   // KPIs rápidos
-  const monthStartIso = startOfMonth(new Date()).toISOString();
-  const workoutsThisMonth = recentWorkouts.filter((w) => w.start_time >= monthStartIso).length;
+  const monthStartMs = startOfMonth(new Date()).getTime();
+  const workoutsThisMonth = recentWorkouts.filter(
+    (w) => new Date(w.start_time).getTime() >= monthStartMs
+  ).length;
   const lastWorkout = recentWorkouts[0];
 
   const activeDoneCount = activeSession

@@ -1,5 +1,19 @@
 import { supabase } from './supabase';
-import type { Exercise, Routine, RoutineExercise } from '../types';
+import type { Exercise, Routine, RoutineExercise, Workout } from '../types';
+
+// --- WORKOUTS RECIENTES (Para SportsHub y Widget de Gym) ---
+
+export const getRecentWorkouts = async (limit: number = 40): Promise<Workout[]> => {
+  const { data, error } = await supabase
+    .from('workouts')
+    .select('*')
+    .neq('routine_title', 'Ajuste Manual')
+    .order('start_time', { ascending: false })
+    .limit(limit);
+
+  if (error) throw error;
+  return (data as Workout[]) || [];
+};
 
 // --- EJERCICIOS (CRUD) ---
 
