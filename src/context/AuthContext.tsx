@@ -1,6 +1,10 @@
-import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import type { Session, User } from '@supabase/supabase-js';
 import { supabase } from '../services/supabase';
+import {
+  requestFreshGoogleAccessToken,
+  saveGoogleRefreshToken,
+} from '../services/googleAuthService';
 import { App as CapApp } from '@capacitor/app';
 import { Capacitor } from '@capacitor/core';
 
@@ -15,6 +19,7 @@ interface AuthContextType {
   loading: boolean;
   signOut: () => Promise<void>;
   clearGoogleToken: () => void;
+  refreshGoogleToken: () => Promise<string | null>;
 }
 
 const AuthContext = createContext<AuthContextType>({
@@ -24,6 +29,7 @@ const AuthContext = createContext<AuthContextType>({
   loading: true,
   signOut: async () => {},
   clearGoogleToken: () => {},
+  refreshGoogleToken: async () => null,
 });
 
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
@@ -38,22 +44,35 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     return null;
   });
   const [loading, setLoading] = useState(true);
+  const hasAttemptedAutoRefreshRef = useRef(false);
 
-  const syncGoogleToken = (currentSession: Session | null) => {
-    if (currentSession?.provider_token) {
-      // Guardamos el token por 55 minutos (los tokens de Google duran 60 min)
-      const expiryTime = Date.now() + 55 * 60 * 1000;
-      localStorage.setItem(GOOGLE_TOKEN_KEY, currentSession.provider_token);
-      localStorage.setItem(GOOGLE_TOKEN_EXPIRY_KEY, expiryTime.toString());
-      setGoogleToken(currentSession.provider_token);
+  const cacheGoogleToken = useCallback((token: string, expiresInSeconds = 3600) => {
+    // Guardamos con 5 min de margen (ej. 55 min para tokens de 60 min)
+    const ttlMs = Math.max(60, expiresInSeconds - 300) * 1000;
+    const expiryTime = Date.now() + ttlMs;
+    localStorage.setItem(GOOGLE_TOKEN_KEY, token);
+    localStorage.setItem(GOOGLE_TOKEN_EXPIRY_KEY, expiryTime.toString());
+    setGoogleToken(token);
+  }, []);
 
-      // Limpiamos el hash feo (#access_token=...) de la URL sin recargar la página
-      if (window.location.hash.includes('access_token')) {
-        const cleanUrl = window.location.origin + window.location.pathname + window.location.search;
-        window.history.replaceState(null, '', cleanUrl);
+  const syncGoogleToken = useCallback(
+    (currentSession: Session | null) => {
+      if (currentSession?.provider_token) {
+        cacheGoogleToken(currentSession.provider_token, 3600);
+
+        // Limpiamos el hash feo (#access_token=...) de la URL sin recargar la página
+        if (window.location.hash.includes('access_token')) {
+          const cleanUrl = window.location.origin + window.location.pathname + window.location.search;
+          window.history.replaceState(null, '', cleanUrl);
+        }
       }
-    }
-  };
+
+      if (currentSession?.provider_refresh_token && currentSession.user?.id) {
+        void saveGoogleRefreshToken(currentSession.user.id, currentSession.provider_refresh_token);
+      }
+    },
+    [cacheGoogleToken]
+  );
 
   useEffect(() => {
     let mounted = true;
@@ -67,28 +86,34 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       const access_token = params.get('access_token');
       const refresh_token = params.get('refresh_token');
       const provider_token = params.get('provider_token');
+      const provider_refresh_token = params.get('provider_refresh_token');
 
-      if (!provider_token && !(access_token && refresh_token)) return;
+      if (!provider_token && !provider_refresh_token && !(access_token && refresh_token)) return;
       lastHandledOAuthUrl = url;
 
-      if (provider_token) {
-        const expiryTime = Date.now() + 55 * 60 * 1000;
-        localStorage.setItem(GOOGLE_TOKEN_KEY, provider_token);
-        localStorage.setItem(GOOGLE_TOKEN_EXPIRY_KEY, expiryTime.toString());
-        if (mounted) setGoogleToken(provider_token);
+      if (provider_token && mounted) {
+        cacheGoogleToken(provider_token, 3600);
       }
 
+      let resolvedUserId: string | null = null;
       if (access_token && refresh_token) {
-        await supabase.auth.setSession({ access_token, refresh_token });
+        const { data } = await supabase.auth.setSession({ access_token, refresh_token });
+        resolvedUserId = data.session?.user?.id ?? null;
+      }
+
+      if (provider_refresh_token && resolvedUserId) {
+        void saveGoogleRefreshToken(resolvedUserId, provider_refresh_token);
       }
     };
 
     // En Supabase v2, onAuthStateChange emite INITIAL_SESSION inmediatamente.
     // Usamos un solo flujo para evitar el doble setSession al arrancar.
-    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, newSession) => {
+    const {
+      data: { subscription },
+    } = supabase.auth.onAuthStateChange((_event, newSession) => {
       if (!mounted) return;
 
-      setSession(prev => {
+      setSession((prev) => {
         // Evitamos actualizar referencia si es exactamente el mismo access_token
         if (prev?.access_token === newSession?.access_token && prev !== null) {
           return prev;
@@ -118,9 +143,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     return () => {
       mounted = false;
       subscription.unsubscribe();
-      appUrlListener?.then(l => l.remove());
+      appUrlListener?.then((l) => l.remove());
     };
-  }, []);
+  }, [cacheGoogleToken, syncGoogleToken]);
 
   const clearGoogleToken = useCallback(() => {
     localStorage.removeItem(GOOGLE_TOKEN_KEY);
@@ -128,13 +153,48 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setGoogleToken(null);
   }, []);
 
+  const refreshGoogleToken = useCallback(async (): Promise<string | null> => {
+    const refreshed = await requestFreshGoogleAccessToken();
+    if (!refreshed) return null;
+    cacheGoogleToken(refreshed.accessToken, refreshed.expiresInSeconds);
+    return refreshed.accessToken;
+  }, [cacheGoogleToken]);
+
+  // Al cambiar de usuario o al conseguir un token válido, habilitamos un futuro auto-refresh
+  useEffect(() => {
+    hasAttemptedAutoRefreshRef.current = false;
+  }, [user?.id]);
+
+  // Si hay sesión activa pero el token de Google venció (>55 min), intentamos renovarlo en silencio 1 vez
+  useEffect(() => {
+    if (!user?.id || loading) return;
+    if (googleToken) {
+      hasAttemptedAutoRefreshRef.current = false;
+      return;
+    }
+    if (hasAttemptedAutoRefreshRef.current) return;
+
+    hasAttemptedAutoRefreshRef.current = true;
+    void refreshGoogleToken();
+  }, [user?.id, loading, googleToken, refreshGoogleToken]);
+
   const signOut = async () => {
     clearGoogleToken();
     await supabase.auth.signOut();
   };
 
   return (
-    <AuthContext.Provider value={{ session, user, googleToken, loading, signOut, clearGoogleToken }}>
+    <AuthContext.Provider
+      value={{
+        session,
+        user,
+        googleToken,
+        loading,
+        signOut,
+        clearGoogleToken,
+        refreshGoogleToken,
+      }}
+    >
       {!loading && children}
     </AuthContext.Provider>
   );

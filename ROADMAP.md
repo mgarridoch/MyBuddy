@@ -25,13 +25,14 @@ Permitir que el asistente nativo de **Gemini** (voz en Android/Web + Acciones pr
 
 ### Fase 1: Google Cloud, OAuth y renovación automática de tokens (Camino B)
 - [x] Habilitar **Google Tasks API** en Google Cloud Console.
-- [x] Agregar scope `https://www.googleapis.com/auth/tasks` en OAuth Consent Screen (verificando que `https://www.googleapis.com/auth/calendar` también siga presente y guardar).
-- [ ] Verificar estado de publicación en Google Cloud (**Testing** vs **In Production**) para evitar expiración del `refresh_token` a los 7 días.
-- [ ] Actualizar `scopes` (Calendar + Tasks) y `prompt: 'consent'` (cuando falte refresh token) en `src/pages/LoginPage.tsx` y `src/context/DataContext.tsx`.
-- [ ] Crear tabla segura en Supabase `user_google_tokens` (con RLS estricto: solo el propio usuario o Service Role) para almacenar `refresh_token` y `tasks_routine_list_id`.
-- [ ] Capturar `session.provider_refresh_token` en `src/context/AuthContext.tsx` al hacer login/reconexión y guardarlo en Supabase.
-- [ ] Crear Supabase Edge Function `google-refresh-token` (usando secrets `GOOGLE_CLIENT_ID` y `GOOGLE_CLIENT_SECRET`) para entregar un `access_token` fresco automáticamente cuando el actual expire.
-- [ ] **Verificación:** Iniciar sesión en Web y Android (`mybuddy://auth-callback`), comprobar que Calendar sigue igual y que `GET /tasks/v1/users/@me/lists` responde `200 OK` (incluso después de expirar los 55 min).
+- [x] Agregar scope `https://www.googleapis.com/auth/tasks` en OAuth Consent Screen.
+- [x] Verificar estado de publicación en Google Cloud (**In Production** confirmado: los `refresh_token` no caducan a los 7 días).
+- [x] Actualizar `scopes` (Calendar + Tasks) y `prompt: 'consent'` en `src/pages/LoginPage.tsx` y `src/context/DataContext.tsx`.
+- [x] Preparar SQL de tabla `user_google_tokens` con RLS (`supabase/migrations/20261227_user_google_tokens.sql`).
+- [x] Capturar `session.provider_refresh_token` en `src/context/AuthContext.tsx` (Web + Android Deep Link) y guardarlo en Supabase.
+- [x] Crear Supabase Edge Function `google-refresh-token` (`supabase/functions/google-refresh-token/index.ts`) + renovación silenciosa en frontend (`src/services/googleAuthService.ts`, `AuthContext.tsx`, `DataContext.tsx`).
+- [ ] **Paso manual en Supabase:** Ejecutar el SQL de `user_google_tokens`, cargar secrets (`GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`) y desplegar la Edge Function `google-refresh-token`.
+- [ ] **Verificación:** Reconectar Google en Web/Android, confirmar fila creada en `user_google_tokens`, confirmar que Calendar sigue funcionando y que el token se renueva automáticamente.
 
 ### Fase 2: Capa de servicio en TypeScript (`Google Tasks API`)
 - [ ] Definir tipos estrictos (`GoogleTaskList`, `GoogleTask`, mapeos internos) en `src/types/index.ts`.

@@ -27,7 +27,7 @@ export const AddEventModal: React.FC<Props> = ({
   eventToEdit = null,
 }) => {
   const { session, googleToken } = useAuth();
-  const activeGoogleToken = session?.provider_token || googleToken;
+  const activeGoogleToken = googleToken || session?.provider_token;
   const isEditMode = !!eventToEdit;
 
   // Estados del formulario

@@ -27,7 +27,7 @@ export const SettingsModal: React.FC<Props> = ({ isOpen, onClose }) => {
   const { session, googleToken, user, signOut } = useAuth();
   const { appSettings, updateAppSettings, refreshData, reconnectGoogleCalendar } = useData();
 
-  const activeGoogleToken = session?.provider_token || googleToken;
+  const activeGoogleToken = googleToken || session?.provider_token;
 
   const [activeTab, setActiveTab] = useState<Tab>('general');
   const [googleCalendars, setGoogleCalendars] = useState<CalendarConfig[]>([]);

@@ -1,6 +1,7 @@
 import React from 'react';
 import { Capacitor } from '@capacitor/core';
 import { supabase } from '../services/supabase';
+import { GOOGLE_OAUTH_SCOPES } from '../services/googleAuthService';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 
@@ -25,9 +26,10 @@ export const LoginPage: React.FC = () => {
         provider: 'google',
         options: {
           redirectTo: redirectUrl,
-          scopes: 'https://www.googleapis.com/auth/calendar',
+          scopes: GOOGLE_OAUTH_SCOPES,
           queryParams: {
             access_type: 'offline',
+            prompt: 'consent',
           },
         },
       });

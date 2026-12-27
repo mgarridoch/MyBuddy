@@ -5,6 +5,7 @@ import { useAuth } from './AuthContext';
 import { getMyHabits, getRangeLogs } from '../services/habitService';
 import { getTasksRange, getNotesRange, getAllTasks } from '../services/dailyService';
 import { getGoogleEventsForMonth, type GoogleEventDisplay } from '../services/googleService';
+import { GOOGLE_OAUTH_SCOPES } from '../services/googleAuthService';
 import { getAppSettings, saveAppSettings } from '../services/settingsService';
 import { getRecentWorkouts } from '../services/sportService';
 import { syncWidgetsData } from '../services/widgetBridge';
@@ -44,7 +45,7 @@ interface DataContextType {
 const DataContext = createContext<DataContextType | undefined>(undefined);
 
 export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const { session, user, googleToken, clearGoogleToken } = useAuth();
+  const { session, user, googleToken, clearGoogleToken, refreshGoogleToken } = useAuth();
   const [currentMonthView, setCurrentMonthView] = useState(new Date());
   const [loading, setLoading] = useState(false);
 
@@ -81,7 +82,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const latestLoadMonthDataRef = useRef<() => Promise<void>>(async () => {});
   const currentMonthKey = format(currentMonthView, 'yyyy-MM');
 
-  // Reconexión manual (En Android usa mybuddy://auth-callback para volver directo a la app)
+  // Reconexión manual (Calendar + Tasks; en Android usa mybuddy://auth-callback)
   const reconnectGoogleCalendar = useCallback(async () => {
     if (!user) return;
     const redirectUrl = Capacitor.isNativePlatform()
@@ -92,9 +93,10 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       provider: 'google',
       options: {
         redirectTo: redirectUrl,
-        scopes: 'https://www.googleapis.com/auth/calendar',
+        scopes: GOOGLE_OAUTH_SCOPES,
         queryParams: {
           access_type: 'offline',
+          prompt: 'consent',
           login_hint: user.email || '',
         },
       },
@@ -124,7 +126,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     const rangeIncludesToday = todayStr >= startStr && todayStr <= endStr;
     const viewingCurrentMonth = isSameMonth(viewMonthDate, today);
 
-    const activeGoogleToken = session?.provider_token || googleToken;
+    const activeGoogleToken = googleToken || session?.provider_token;
 
     try {
       const [
@@ -167,24 +169,39 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       }
 
       // Si el token de Google está activo, refrescamos eventos y los guardamos en caché.
-      // Si expiró, mantenemos los eventos cacheados sin abrir el navegador a la fuerza.
+      // Si devuelve 401, intentamos renovar silenciosamente vía Edge Function antes de rendirnos.
       if (activeGoogleToken) {
-        try {
-          const events = await getGoogleEventsForMonth(activeGoogleToken, start, end);
-          const safeEvents = events || [];
+        const applyGoogleEvents = (safeEvents: GoogleEventDisplay[]) => {
           setGoogleEvents(safeEvents);
-
-          // Solo actualizamos el caché del mes actual y los eventos de HOY cuando el rango cubre HOY
           if (viewingCurrentMonth) {
             localStorage.setItem(GOOGLE_EVENTS_CACHE_KEY, JSON.stringify(safeEvents));
           }
           if (rangeIncludesToday) {
             setTodayGoogleEvents(safeEvents.filter((ev) => ev.date === todayStr));
           }
+        };
+
+        try {
+          const events = await getGoogleEventsForMonth(activeGoogleToken, start, end);
+          applyGoogleEvents(events || []);
         } catch (gError: unknown) {
           const msg = gError instanceof Error ? gError.message : String(gError);
-          console.warn('⚠️ Token de Google vencido, usando eventos en caché:', msg);
-          clearGoogleToken();
+          if (msg === 'TOKEN_EXPIRED') {
+            const freshToken = await refreshGoogleToken();
+            if (freshToken) {
+              try {
+                const retryEvents = await getGoogleEventsForMonth(freshToken, start, end);
+                applyGoogleEvents(retryEvents || []);
+              } catch {
+                clearGoogleToken();
+              }
+            } else {
+              console.warn('⚠️ Token de Google vencido, usando eventos en caché');
+              clearGoogleToken();
+            }
+          } else {
+            console.warn('⚠️ Error cargando Google Calendar, usando eventos en caché:', msg);
+          }
         }
       }
     } catch (error) {
@@ -204,6 +221,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     session?.provider_token,
     googleToken,
     clearGoogleToken,
+    refreshGoogleToken,
   ]);
 
   latestLoadMonthDataRef.current = loadMonthData;

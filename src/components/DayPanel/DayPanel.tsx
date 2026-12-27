@@ -44,7 +44,7 @@ export const DayPanel: React.FC<DayPanelProps> = ({
 }) => {
   const navigate = useNavigate();
   const { session, googleToken } = useAuth();
-  const activeGoogleToken = session?.provider_token || googleToken;
+  const activeGoogleToken = googleToken || session?.provider_token;
 
   const {
     habits,
