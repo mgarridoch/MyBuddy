@@ -35,6 +35,7 @@ export interface DayNote {
   content: string;
 }
 
+
 export interface CalendarConfig {
   google_id: string;
   name: string;

@@ -11,6 +11,11 @@
   padding: 0.25rem 0.5rem;
 }
 
+.calendar-header-left {
+  display: flex;
+  
+}
+
 .calendar-title-group {
   cursor: pointer;
   padding: 4px 12px;

@@ -1,0 +1,55 @@
+{
+	"tabla": {
+		"nombre": "TablaExcel",
+		"ancho": "100%",
+		"altoFila": 32,
+		"fuente": {
+			"familia": "Arial",
+			"tamano": 14,
+			"color": "#1F2937"
+		},
+		"encabezado": {
+			"alto": 40,
+			"fondo": "#2563EB",
+			"color": "#FFFFFF",
+			"peso": "bold",
+			"alineacion": "center",
+			"borde": {
+				"color": "#1D4ED8",
+				"ancho": 1,
+				"estilo": "solid"
+			}
+		},
+		"celdas": {
+			"fondo": "#FFFFFF",
+			"fondoAlterno": "#F3F4F6",
+			"rellenoHorizontal": 12,
+			"rellenoVertical": 8,
+			"alineacion": "left",
+			"borde": {
+				"color": "#D1D5DB",
+				"ancho": 1,
+				"estilo": "solid"
+			}
+		},
+		"filas": {
+			"minimo": 1,
+			"maximo": 1000,
+			"alternarColor": true
+		},
+		"columnas": {
+			"anchoMinimo": 100,
+			"anchoMaximo": 300,
+			"redimensionables": true
+		},
+		"interaccion": {
+			"hover": {
+				"fondo": "#DBEAFE"
+			},
+			"seleccion": {
+				"fondo": "#BFDBFE",
+				"borde": "#2563EB"
+			}
+		}
+	}
+}
