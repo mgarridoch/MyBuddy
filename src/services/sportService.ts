@@ -1,3 +1,4 @@
+import { startOfDay, endOfDay } from 'date-fns';
 import { supabase } from './supabase';
 import type { Exercise, Routine, RoutineExercise, Workout } from '../types';
 
@@ -70,17 +71,19 @@ export const updateExercise = async (id: number, updates: Partial<Exercise>) => 
   // Si updates trae 'last_weight', creamos un registro histórico
   if (updates.last_weight !== undefined) {
     
-    // A. Buscamos o creamos un Workout "fantasma" del día de hoy para ajustes manuales
+    // A. Buscamos o creamos un Workout "fantasma" del día de hoy (hora local) para ajustes manuales
     // Esto evita crear 10 workouts si ajustas 10 ejercicios el mismo día
-    const today = new Date().toISOString().split('T')[0];
+    const now = new Date();
+    const dayStartIso = startOfDay(now).toISOString();
+    const dayEndIso = endOfDay(now).toISOString();
     
     // Intentar buscar uno existente de hoy llamado "Ajuste Manual"
     let { data: manualWorkout } = await supabase
       .from('workouts')
       .select('id')
       .eq('routine_title', 'Ajuste Manual')
-      .gte('start_time', `${today}T00:00:00`)
-      .lte('start_time', `${today}T23:59:59`)
+      .gte('start_time', dayStartIso)
+      .lte('start_time', dayEndIso)
       .maybeSingle();
 
     // Si no existe, lo creamos

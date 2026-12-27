@@ -77,6 +77,8 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
   });
 
   const isFetchingRef = useRef(false);
+  const pendingRefetchRef = useRef(false);
+  const latestLoadMonthDataRef = useRef<() => Promise<void>>(async () => {});
   const currentMonthKey = format(currentMonthView, 'yyyy-MM');
 
   // Reconexión manual (En Android usa mybuddy://auth-callback para volver directo a la app)
@@ -100,7 +102,11 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
   }, [user]);
 
   const loadMonthData = useCallback(async () => {
-    if (!user?.id || isFetchingRef.current) return;
+    if (!user?.id) return;
+    if (isFetchingRef.current) {
+      pendingRefetchRef.current = true;
+      return;
+    }
     isFetchingRef.current = true;
     setLoading(true);
 
@@ -184,8 +190,13 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     } catch (error) {
       console.error('Error cargando datos de Supabase:', error);
     } finally {
-      setLoading(false);
       isFetchingRef.current = false;
+      if (pendingRefetchRef.current) {
+        pendingRefetchRef.current = false;
+        void latestLoadMonthDataRef.current();
+      } else {
+        setLoading(false);
+      }
     }
   }, [
     user?.id,
@@ -194,6 +205,8 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     googleToken,
     clearGoogleToken,
   ]);
+
+  latestLoadMonthDataRef.current = loadMonthData;
 
   useEffect(() => {
     loadMonthData();

@@ -21,7 +21,7 @@ import './DayPanel.css';
 // Servicios y Tipos
 import { toggleHabitLog } from '../../services/habitService';
 import { createTask, toggleTask, deleteTask, saveDayNote } from '../../services/dailyService';
-import { deleteGoogleEvent } from '../../services/googleService';
+import { deleteGoogleEvent, type GoogleEventDisplay } from '../../services/googleService';
 import { useAuth } from '../../context/AuthContext';
 import { useData } from '../../context/DataContext';
 import confetti from 'canvas-confetti';
@@ -60,7 +60,7 @@ export const DayPanel: React.FC<DayPanelProps> = ({
   const [newTaskTitle, setNewTaskTitle] = useState('');
   const [noteStatus, setNoteStatus] = useState<'idle' | 'saving' | 'saved'>('idle');
   const [isAddEventOpen, setIsAddEventOpen] = useState(false);
-  const [eventToEdit, setEventToEdit] = useState< any | null >(null);
+  const [eventToEdit, setEventToEdit] = useState<GoogleEventDisplay | null>(null);
   const [localNote, setLocalNote] = useState('');
   const [showCompletedTasks, setShowCompletedTasks] = useState(false);
   const [taskToEdit, setTaskToEdit] = useState<Task | null>(null);
@@ -128,41 +128,133 @@ export const DayPanel: React.FC<DayPanelProps> = ({
   const completedTasks = todaysTasks.filter((t) => t.completed);
 
   // ---------------------------------------------------------
-  // 3. NOTAS DEL DÍA (con Auto-Save Debounce para Móvil)
+  // 3. NOTAS DEL DÍA (con Auto-Save Debounce seguro al cambiar de día)
   // ---------------------------------------------------------
   const todaysNoteContent = notes.find((n) => n.date === dateStr)?.content || '';
   const saveTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const statusTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const isMountedRef = useRef(true);
+  const activeDateStrRef = useRef(dateStr);
+  activeDateStrRef.current = dateStr;
 
-  useEffect(() => {
-    setLocalNote(todaysNoteContent);
-    setNoteStatus('idle');
-  }, [dateStr, todaysNoteContent]);
+  const pendingNoteRef = useRef<{
+    date: Date;
+    dateStr: string;
+    content: string;
+    baseline: string;
+  } | null>(null);
 
-  const triggerNoteSave = async (contentToSave: string) => {
-    if (contentToSave === todaysNoteContent) return;
-    setNoteStatus('saving');
+  const persistNote = async (
+    targetDate: Date,
+    targetDateStr: string,
+    contentToSave: string,
+    baseline: string
+  ) => {
+    if (contentToSave === baseline) return;
+
+    if (pendingNoteRef.current?.dateStr === targetDateStr) {
+      pendingNoteRef.current = null;
+    }
+
+    if (isMountedRef.current && activeDateStrRef.current === targetDateStr) {
+      setNoteStatus('saving');
+    }
+
     try {
-      await saveDayNote(selectedDate, contentToSave);
+      await saveDayNote(targetDate, contentToSave);
       await refreshData();
-      setNoteStatus('saved');
-      setTimeout(() => setNoteStatus('idle'), 2000);
+      if (isMountedRef.current && activeDateStrRef.current === targetDateStr) {
+        setNoteStatus('saved');
+        if (statusTimeoutRef.current) clearTimeout(statusTimeoutRef.current);
+        statusTimeoutRef.current = setTimeout(() => {
+          if (isMountedRef.current && activeDateStrRef.current === targetDateStr) {
+            setNoteStatus('idle');
+          }
+        }, 2000);
+      }
     } catch (e) {
       console.error('Error guardando nota:', e);
-      setNoteStatus('idle');
+      if (isMountedRef.current && activeDateStrRef.current === targetDateStr) {
+        setNoteStatus('idle');
+      }
     }
   };
 
+  // Al cambiar de día: guarda inmediatamente cualquier edición pendiente en su día original
+  useEffect(() => {
+    if (saveTimeoutRef.current) {
+      clearTimeout(saveTimeoutRef.current);
+      saveTimeoutRef.current = null;
+    }
+    if (statusTimeoutRef.current) {
+      clearTimeout(statusTimeoutRef.current);
+      statusTimeoutRef.current = null;
+    }
+    if (pendingNoteRef.current && pendingNoteRef.current.dateStr !== dateStr) {
+      const pending = pendingNoteRef.current;
+      pendingNoteRef.current = null;
+      void persistNote(pending.date, pending.dateStr, pending.content, pending.baseline);
+    }
+
+    setLocalNote(todaysNoteContent);
+    setNoteStatus('idle');
+  }, [dateStr]);
+
+  // Si llega contenido actualizado del servidor para el día actual y el usuario no tiene ediciones pendientes
+  useEffect(() => {
+    if (!pendingNoteRef.current || pendingNoteRef.current.dateStr !== dateStr) {
+      setLocalNote(todaysNoteContent);
+    }
+  }, [todaysNoteContent, dateStr]);
+
+  // Limpiar timers y hacer flush al desmontar
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+      if (saveTimeoutRef.current) {
+        clearTimeout(saveTimeoutRef.current);
+        saveTimeoutRef.current = null;
+      }
+      if (statusTimeoutRef.current) {
+        clearTimeout(statusTimeoutRef.current);
+        statusTimeoutRef.current = null;
+      }
+      if (pendingNoteRef.current) {
+        const pending = pendingNoteRef.current;
+        pendingNoteRef.current = null;
+        void saveDayNote(pending.date, pending.content).catch((e) =>
+          console.error('Error guardando nota al salir:', e)
+        );
+      }
+    };
+  }, []);
+
   const handleNoteChange = (val: string) => {
     setLocalNote(val);
+    const snapshotDate = selectedDate;
+    const snapshotDateStr = dateStr;
+    const snapshotBaseline = todaysNoteContent;
+    pendingNoteRef.current = {
+      date: snapshotDate,
+      dateStr: snapshotDateStr,
+      content: val,
+      baseline: snapshotBaseline,
+    };
+
     if (saveTimeoutRef.current) clearTimeout(saveTimeoutRef.current);
     saveTimeoutRef.current = setTimeout(() => {
-      triggerNoteSave(val);
+      saveTimeoutRef.current = null;
+      void persistNote(snapshotDate, snapshotDateStr, val, snapshotBaseline);
     }, 1200);
   };
 
   const handleNoteBlur = () => {
-    if (saveTimeoutRef.current) clearTimeout(saveTimeoutRef.current);
-    triggerNoteSave(localNote);
+    if (saveTimeoutRef.current) {
+      clearTimeout(saveTimeoutRef.current);
+      saveTimeoutRef.current = null;
+    }
+    void persistNote(selectedDate, dateStr, localNote, todaysNoteContent);
   };
 
   // ---------------------------------------------------------

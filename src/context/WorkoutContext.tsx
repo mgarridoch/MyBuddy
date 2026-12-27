@@ -166,16 +166,21 @@ export const WorkoutProvider: React.FC<{ children: React.ReactNode }> = ({ child
           ? activeSession.exercises.filter((_, idx) => activeSession.logs[idx]?.done)
           : activeSession.exercises;
 
+      const weightUpdates: PromiseLike<unknown>[] = [];
       const logsToInsert = exercisesToLog.map((ex) => {
         const originalIdx = activeSession.exercises.indexOf(ex);
         const log = activeSession.logs[originalIdx];
 
         if (log.weight > 0) {
-          supabase
-            .from('exercises')
-            .update({ last_weight: log.weight })
-            .eq('id', ex.exercise_id)
-            .then();
+          weightUpdates.push(
+            supabase
+              .from('exercises')
+              .update({ last_weight: log.weight })
+              .eq('id', ex.exercise_id)
+              .then(({ error }) => {
+                if (error) console.warn('Error actualizando last_weight:', error);
+              })
+          );
         }
 
         return {
@@ -190,6 +195,10 @@ export const WorkoutProvider: React.FC<{ children: React.ReactNode }> = ({ child
       if (logsToInsert.length > 0) {
         const { error: logsError } = await supabase.from('workout_logs').insert(logsToInsert);
         if (logsError) throw logsError;
+      }
+
+      if (weightUpdates.length > 0) {
+        await Promise.allSettled(weightUpdates);
       }
 
       const finishedTitle = activeSession.routineTitle;

@@ -5,11 +5,11 @@ export const getAppSettings = async (): Promise<AppSettings> => {
   const { data, error } = await supabase
     .from('app_settings')
     .select('*')
-    .single();
+    .maybeSingle();
 
   if (error || !data) {
-    // Si no existe o error, devolvemos defaults (todo visible)
-    return { show_stats: true, show_calendar: true, show_sports: true, theme: 'light' };
+    // Si no existe o error, devolvemos defaults (coherente con DataContext)
+    return { show_stats: true, show_calendar: true, show_sports: true, theme: 'dark' };
   }
   return data;
 };

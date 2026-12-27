@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { format } from 'date-fns';
 import { X, Save, Camera, Scale } from 'lucide-react';
 import { addProgressEntry } from '../../services/statsService';
 import '../../pages/Sports/ExercisesPage.css';
@@ -11,7 +12,7 @@ interface Props {
 
 export const AddProgressModal: React.FC<Props> = ({ isOpen, onClose, onSuccess }) => {
   const [weight, setWeight] = useState('');
-  const [date, setDate] = useState(new Date().toISOString().split('T')[0]);
+  const [date, setDate] = useState(() => format(new Date(), 'yyyy-MM-dd'));
   const [file, setFile] = useState<File | null>(null);
   const [preview, setPreview] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);

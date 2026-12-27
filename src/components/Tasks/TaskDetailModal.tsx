@@ -81,12 +81,17 @@ export const TaskDetailModal: React.FC<Props> = ({ task, isOpen, onClose, onSucc
     if (!title.trim() || isSaving) return;
     setIsSaving(true);
     try {
+      const completedAt = completed
+        ? task.completed_at || new Date().toISOString()
+        : null;
+
       await updateTaskDetails(task.id, {
         title: title.trim(),
         description: description.trim() ? description.trim() : null,
         date: date ? date : null,
         category: category.trim() ? category.trim() : 'Inbox',
         completed,
+        completed_at: completedAt,
       });
 
       onSuccess();

@@ -1,3 +1,4 @@
+import { format } from 'date-fns';
 import { supabase } from './supabase';
 
 // --- PESO CORPORAL Y FOTOS ---
@@ -35,7 +36,7 @@ export const addProgressEntry = async (weight: number, date: Date, file?: File) 
   }
 
   const { error } = await supabase.from('user_progress').insert([{
-    date: date.toISOString().split('T')[0],
+    date: format(date, 'yyyy-MM-dd'),
     weight,
     photo_url: photoUrl
   }]);

@@ -130,7 +130,7 @@ export const getGoogleEvents = async (providerToken: string, date: Date) => {
         return {
           id: event.id,
           title: event.summary || '(Sin título)',
-          date: (event.start.dateTime || event.start.date).split('T')[0],
+          date: isAllDay ? event.start.date : format(startDt, 'yyyy-MM-dd'),
           time: isAllDay
             ? 'Todo el día'
             : startDt.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
@@ -186,13 +186,12 @@ export const getGoogleEventsRange = async (providerToken: string, start: Date, e
       const data = await response.json();
 
       return (data.items || []).map((event: any) => {
-        const rawDate = event.start.dateTime || event.start.date;
-        const dateStr = rawDate.split('T')[0];
         const isAllDay = !event.start.dateTime;
+        const dt = new Date(event.start.dateTime || event.start.date);
+        const dateStr = isAllDay ? event.start.date : format(dt, 'yyyy-MM-dd');
 
         let timeStr = undefined;
         if (!isAllDay) {
-          const dt = new Date(event.start.dateTime);
           timeStr = dt.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
         }
 
@@ -205,7 +204,8 @@ export const getGoogleEventsRange = async (providerToken: string, start: Date, e
           isAllDay,
         } as CalendarEventSimple;
       });
-    } catch (e) {
+    } catch (e: unknown) {
+      if (e instanceof Error && e.message === 'TOKEN_EXPIRED') throw e;
       return [];
     }
   });
@@ -369,7 +369,7 @@ export const getGoogleEventsForMonth = async (providerToken: string, start: Date
         return {
           id: event.id,
           title: event.summary || '(Sin título)',
-          date: (event.start.dateTime || event.start.date).split('T')[0],
+          date: isAllDay ? event.start.date : format(startDt, 'yyyy-MM-dd'),
           time: isAllDay
             ? ''
             : startDt.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
