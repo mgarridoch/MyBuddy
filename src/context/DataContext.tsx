@@ -8,12 +8,15 @@ import { getGoogleEventsForMonth, type GoogleEventDisplay } from '../services/go
 import { GOOGLE_OAUTH_SCOPES } from '../services/googleAuthService';
 import { getAppSettings, saveAppSettings } from '../services/settingsService';
 import { getRecentWorkouts } from '../services/sportService';
+import { syncAllWithGoogle } from '../services/googleSyncService';
 import { syncWidgetsData } from '../services/widgetBridge';
 import type { Habit, Task, DayNote, AppSettings, Workout } from '../types';
 import { supabase } from '../services/supabase';
 
 const THEME_CACHE_KEY = 'mybuddy_theme_cache';
 const GOOGLE_EVENTS_CACHE_KEY = 'mybuddy_google_events_cache';
+const GTASKS_MIGRATED_PREFIX = 'mybuddy_gtasks_migrated_';
+const GTASKS_AUTO_SYNC_COOLDOWN_MS = 20_000;
 
 const readCachedGoogleEvents = (): GoogleEventDisplay[] => {
   try {
@@ -36,6 +39,9 @@ interface DataContextType {
   updateAppSettings: (newSettings: AppSettings) => Promise<void>;
   loading: boolean;
   googleConnected: boolean;
+  isSyncingGoogleTasks: boolean;
+  googleTasksSyncedAt: string | null;
+  syncGoogleTasksNow: (options?: { migrateUnlinkedPending?: boolean }) => Promise<void>;
   reconnectGoogleCalendar: () => Promise<void>;
   refreshData: () => Promise<void>;
   currentMonthView: Date;
@@ -55,6 +61,9 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [allTasks, setAllTasks] = useState<Task[]>([]);
   const [notes, setNotes] = useState<DayNote[]>([]);
   const [recentWorkouts, setRecentWorkouts] = useState<Workout[]>([]);
+
+  const [isSyncingGoogleTasks, setIsSyncingGoogleTasks] = useState(false);
+  const [googleTasksSyncedAt, setGoogleTasksSyncedAt] = useState<string | null>(null);
 
   // Datos exclusivos de HOY para los widgets: nunca se borran al navegar a otro mes en el calendario
   const [todayHabitLogs, setTodayHabitLogs] = useState<{ habit_id: number; date: string }[]>([]);
@@ -80,6 +89,17 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const isFetchingRef = useRef(false);
   const pendingRefetchRef = useRef(false);
   const latestLoadMonthDataRef = useRef<() => Promise<void>>(async () => {});
+  const lastGoogleTasksSyncMsRef = useRef(0);
+  const hasAutoSyncedOnBootRef = useRef(false);
+
+  // Refs con el último estado para ejecutar sync sin recrear callbacks en cada cambio menor
+  const latestSyncInputsRef = useRef({
+    allTasks,
+    habits,
+    todayHabitLogs,
+  });
+  latestSyncInputsRef.current = { allTasks, habits, todayHabitLogs };
+
   const currentMonthKey = format(currentMonthView, 'yyyy-MM');
 
   // Reconexión manual (Calendar + Tasks; en Android usa mybuddy://auth-callback)
@@ -226,9 +246,96 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   latestLoadMonthDataRef.current = loadMonthData;
 
+  const syncGoogleTasksNow = useCallback(
+    async (options?: { migrateUnlinkedPending?: boolean }) => {
+      const activeToken = googleToken || session?.provider_token;
+      if (!user?.id || !activeToken) return;
+
+      const migrationKey = `${GTASKS_MIGRATED_PREFIX}${user.id}`;
+      const shouldMigrate =
+        options?.migrateUnlinkedPending ?? !localStorage.getItem(migrationKey);
+
+      setIsSyncingGoogleTasks(true);
+      try {
+        const {
+          allTasks: currentAllTasks,
+          habits: currentHabits,
+          todayHabitLogs: currentTodayLogs,
+        } = latestSyncInputsRef.current;
+
+        const summary = await syncAllWithGoogle({
+          accessToken: activeToken,
+          refreshGoogleToken,
+          userId: user.id,
+          localTasks: currentAllTasks,
+          habits: currentHabits,
+          todayHabitLogs: currentTodayLogs,
+          migrateUnlinkedPending: shouldMigrate,
+        });
+
+        if (shouldMigrate) {
+          localStorage.setItem(migrationKey, new Date().toISOString());
+        }
+
+        lastGoogleTasksSyncMsRef.current = Date.now();
+        setGoogleTasksSyncedAt(new Date().toISOString());
+
+        if (summary.tasksChanged || summary.habitsChanged || summary.logsChanged) {
+          await latestLoadMonthDataRef.current();
+        }
+      } catch (err: unknown) {
+        const msg = err instanceof Error ? err.message : String(err);
+        if (msg === 'TOKEN_EXPIRED') {
+          clearGoogleToken();
+        } else {
+          console.warn('⚠️ Error sincronizando Google Tasks:', msg);
+        }
+      } finally {
+        setIsSyncingGoogleTasks(false);
+      }
+    },
+    [user?.id, googleToken, session?.provider_token, refreshGoogleToken, clearGoogleToken]
+  );
+
+  useEffect(() => {
+    hasAutoSyncedOnBootRef.current = false;
+  }, [user?.id]);
+
   useEffect(() => {
     loadMonthData();
   }, [loadMonthData]);
+
+  // Sync inicial automático con Google Tasks una vez que cargan los datos base de Supabase
+  useEffect(() => {
+    const activeToken = googleToken || session?.provider_token;
+    if (!user?.id || !activeToken || loading || !hasLoadedTodayData) return;
+    if (hasAutoSyncedOnBootRef.current) return;
+
+    hasAutoSyncedOnBootRef.current = true;
+    void syncGoogleTasksNow();
+  }, [
+    user?.id,
+    googleToken,
+    session?.provider_token,
+    loading,
+    hasLoadedTodayData,
+    syncGoogleTasksNow,
+  ]);
+
+  // Al volver a la pestaña de MyBuddy (por ejemplo tras usar Gemini), refresca Google Tasks con cooldown
+  useEffect(() => {
+    const handleVisibilityChange = () => {
+      if (document.visibilityState !== 'visible') return;
+      if (!hasLoadedTodayData) return;
+      const elapsed = Date.now() - lastGoogleTasksSyncMsRef.current;
+      if (elapsed >= GTASKS_AUTO_SYNC_COOLDOWN_MS) {
+        void syncGoogleTasksNow({ migrateUnlinkedPending: false });
+      }
+    };
+
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    return () => document.removeEventListener('visibilitychange', handleVisibilityChange);
+  }, [hasLoadedTodayData, syncGoogleTasksNow]);
 
   useEffect(() => {
     if (appSettings.theme === 'dark') {
@@ -289,7 +396,10 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         updateAppSettings,
         allTasks,
         loading,
-        googleConnected: Boolean(session?.provider_token || googleToken),
+        googleConnected: Boolean(googleToken || session?.provider_token),
+        isSyncingGoogleTasks,
+        googleTasksSyncedAt,
+        syncGoogleTasksNow,
         reconnectGoogleCalendar,
         refreshData: loadMonthData,
         currentMonthView,

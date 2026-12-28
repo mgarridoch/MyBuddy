@@ -22,6 +22,12 @@ import './DayPanel.css';
 import { toggleHabitLog } from '../../services/habitService';
 import { createTask, toggleTask, deleteTask, saveDayNote } from '../../services/dailyService';
 import { deleteGoogleEvent, type GoogleEventDisplay } from '../../services/googleService';
+import {
+  pushHabitToggleToGoogle,
+  pushNewTaskToGoogle,
+  pushTaskDeleteToGoogle,
+  pushTaskToggleToGoogle,
+} from '../../services/googleSyncService';
 import { useAuth } from '../../context/AuthContext';
 import { useData } from '../../context/DataContext';
 import confetti from 'canvas-confetti';
@@ -43,7 +49,7 @@ export const DayPanel: React.FC<DayPanelProps> = ({
   hideHeader = false,
 }) => {
   const navigate = useNavigate();
-  const { session, googleToken } = useAuth();
+  const { session, user, googleToken, refreshGoogleToken } = useAuth();
   const activeGoogleToken = googleToken || session?.provider_token;
 
   const {
@@ -266,6 +272,8 @@ export const DayPanel: React.FC<DayPanelProps> = ({
   // HANDLERS OPTIMISTAS
   // ---------------------------------------------------------
   const handleToggleHabit = async (habitId: number, isChecked: boolean) => {
+    const targetHabit = todaysHabits.find((h) => h.id === habitId);
+
     // 1. Cambio visual instantáneo (0ms)
     setOptimisticHabitMap((prev) => ({ ...prev, [habitId]: isChecked }));
 
@@ -278,12 +286,22 @@ export const DayPanel: React.FC<DayPanelProps> = ({
       });
     }
 
-    // 2. Persistir en segundo plano
+    // 2. Persistir en segundo plano (Supabase + espejo Google Tasks "Rutinas" si es hoy)
     try {
       await toggleHabitLog(habitId, selectedDate, isChecked);
+      if (targetHabit && activeGoogleToken && user?.id) {
+        void pushHabitToggleToGoogle(
+          activeGoogleToken,
+          refreshGoogleToken,
+          user.id,
+          targetHabit,
+          dateStr,
+          isChecked
+        );
+      }
       refreshData();
       onDataChange();
-    } catch (e) {
+    } catch {
       // Revertir si falla
       setOptimisticHabitMap((prev) => {
         const copy = { ...prev };
@@ -297,8 +315,13 @@ export const DayPanel: React.FC<DayPanelProps> = ({
     const trimmed = newTaskTitle.trim();
     if (!trimmed) return;
     setNewTaskTitle('');
-    await createTask(trimmed, selectedDate, 'Inbox');
+    const created = await createTask(trimmed, selectedDate, 'Inbox');
     refreshData();
+    if (activeGoogleToken && user?.id) {
+      void pushNewTaskToGoogle(activeGoogleToken, refreshGoogleToken, user.id, created).then(() =>
+        refreshData()
+      );
+    }
   };
 
   const handleTaskKeyDown = (e: React.KeyboardEvent) => {
@@ -309,11 +332,15 @@ export const DayPanel: React.FC<DayPanelProps> = ({
   };
 
   const handleToggleTask = async (taskId: number, isChecked: boolean) => {
+    const targetTask = tasks.find((t) => t.id === taskId);
     setOptimisticTaskMap((prev) => ({ ...prev, [taskId]: isChecked }));
     try {
       await toggleTask(taskId, isChecked);
+      if (targetTask && activeGoogleToken) {
+        void pushTaskToggleToGoogle(activeGoogleToken, refreshGoogleToken, targetTask, isChecked);
+      }
       refreshData();
-    } catch (e) {
+    } catch {
       setOptimisticTaskMap((prev) => {
         const copy = { ...prev };
         delete copy[taskId];
@@ -323,11 +350,15 @@ export const DayPanel: React.FC<DayPanelProps> = ({
   };
 
   const handleDeleteTask = async (taskId: number) => {
+    const targetTask = tasks.find((t) => t.id === taskId);
     setDeletedTaskIds((prev) => [...prev, taskId]);
     try {
       await deleteTask(taskId);
+      if (targetTask && activeGoogleToken) {
+        void pushTaskDeleteToGoogle(activeGoogleToken, refreshGoogleToken, targetTask);
+      }
       refreshData();
-    } catch (e) {
+    } catch {
       setDeletedTaskIds((prev) => prev.filter((id) => id !== taskId));
     }
   };

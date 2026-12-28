@@ -53,17 +53,17 @@ Permitir que el asistente nativo de **Gemini** (voz en Android/Web + Acciones pr
   - **Rutinas:** consolida en `habit_logs` checks hechos en Gemini/Google Tasks, reinicia las rutinas de HOY y mueve las que no tocan hoy a su próximo día programado.
   - Helpers de escritura directa (`pushNewTaskToGoogle`, `pushTaskToggleToGoogle`, `pushHabitToggleToGoogle`, etc.) listos para la Fase 4.
 - [x] Creada Supabase Edge Function `daily-routines-reset` (`supabase/functions/daily-routines-reset/index.ts`) en horario `America/Santiago` + plantilla `pg_cron` (`supabase/migrations/20261228_daily_routines_cron.sql`).
-- [ ] **Paso manual en Supabase:** Ejecutar `20261228_google_tasks_sync.sql`, agregar secret `CRON_SECRET`, desplegar `daily-routines-reset` y programar `20261228_daily_routines_cron.sql`.
-- [ ] **Verificación:** Ejecutar `daily-routines-reset` manualmente (o al conectar Fase 4) y confirmar lista `"Rutinas"` creada sin duplicados y calendario mensual intacto.
+- [x] **Paso manual en Supabase:** Ejecutar `20261228_google_tasks_sync.sql`, agregar secret `CRON_SECRET`, desplegar `daily-routines-reset` y programar `20261228_daily_routines_cron.sql`.
+- [x] **Verificación:** `daily-routines-reset` ejecutado con `200 OK` (`dateChile: "2026-12-28"`, `usersProcessed: 1`, `tasksCreated: 9` en la lista `"Rutinas"`).
 
 ### Fase 4: Integración en UI Web (`DataContext`, `DayPanel`, `TasksPage`, `HabitsPage`)
-- [ ] Conectar `googleSyncService` en `src/context/DataContext.tsx` manteniendo carga instantánea desde Supabase + sync en segundo plano con Google Tasks.
-- [ ] Conectar acciones optimistas (`0ms`) en:
-  - `src/components/DayPanel/DayPanel.tsx` (crear/completar/borrar tareas y marcar rutinas).
-  - `src/pages/Tasks/TasksPage.tsx` y `src/components/Tasks/TaskDetailModal.tsx` (tareas, carpetas y fechas).
+- [x] Conectar `googleSyncService` en `src/context/DataContext.tsx` manteniendo carga instantánea desde Supabase + sync automático al iniciar (migrando pendientes locales una vez) y al volver a la pestaña (`visibilitychange`).
+- [x] Conectar acciones optimistas (`0ms`) en:
+  - `src/components/DayPanel/DayPanel.tsx` (crear/completar/borrar tareas y marcar rutinas de hoy).
+  - `src/pages/Tasks/TasksPage.tsx` y `src/components/Tasks/TaskDetailModal.tsx` (tareas, carpetas/listas, fechas y borrado).
   - `src/pages/HabitsPage.tsx` (crear, renombrar, cambiar frecuencia o eliminar rutinas reflejado en la lista `"Rutinas"`).
-- [ ] Actualizar indicadores de conexión/estado en `src/components/Settings/SettingsModal.tsx` (mostrar estado de sincronización Google Calendar + Google Tasks).
-- [ ] **Verificación:** Flujo completo en Web y despliegue preview en Vercel sin romper el OAuth ni el modo claro/oscuro.
+- [x] Actualizar indicadores de conexión/estado y botón de sincronización manual en `src/components/Settings/SettingsModal.tsx` (pestaña `Google`).
+- [ ] **Verificación:** Probar flujo completo en Web (crear/editar/completar tareas y rutinas desde MyBuddy y desde Google Tasks web) y validar despliegue preview en Vercel.
 
 ### Fase 5: Sincronización fluida con Widgets de Android
 - [ ] Agregar listener `appStateChange` (`isActive: true`) en `src/context/DataContext.tsx` para refrescar desde Google Tasks automáticamente al volver a MyBuddy después de usar Gemini.
@@ -82,5 +82,5 @@ Permitir que el asistente nativo de **Gemini** (voz en Android/Web + Acciones pr
 
 ## Estado actual
 - **Rama de trabajo:** `re-google`
-- **Fase activa:** Fase 3 (código listo, pendiente ejecutar SQL + desplegar `daily-routines-reset` en Supabase) → siguiente: Fase 4 (Integración UI Web)
-- **Última actualización:** 2026-12-28 — Fase 3 implementada (SQL migraciones, `googleSyncService.ts` y Edge Function `daily-routines-reset`).
+- **Fase activa:** Fase 4 implementada (lista para probar en Web) → siguiente: Fase 5 (Android `appStateChange` + widgets)
+- **Última actualización:** 2026-12-28 — Fase 3 verificada (`tasksCreated: 9` en `"Rutinas"`) y Fase 4 conectada en toda la UI Web.

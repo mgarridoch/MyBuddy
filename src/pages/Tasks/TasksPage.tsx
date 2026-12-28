@@ -19,6 +19,8 @@ import {
   Sparkles,
 } from 'lucide-react';
 import { toggleTask, createTask } from '../../services/dailyService';
+import { pushNewTaskToGoogle, pushTaskToggleToGoogle } from '../../services/googleSyncService';
+import { useAuth } from '../../context/AuthContext';
 import { TaskDetailModal } from '../../components/Tasks/TaskDetailModal';
 import type { Task } from '../../types';
 import './TasksPage.css';
@@ -27,6 +29,8 @@ type FilterType = 'all' | 'today' | 'overdue' | 'upcoming' | 'no-date' | 'catego
 
 export const TasksPage: React.FC = () => {
   const { allTasks, refreshData } = useData();
+  const { session, user, googleToken, refreshGoogleToken } = useAuth();
+  const activeGoogleToken = googleToken || session?.provider_token;
 
   // Estados de navegación y filtros
   const [activeFilter, setActiveFilter] = useState<FilterType>('all');
@@ -168,12 +172,16 @@ export const TasksPage: React.FC = () => {
 
   // 3. HANDLERS
   const handleToggle = async (taskId: number, currentState: boolean) => {
+    const targetTask = allTasks.find((t) => t.id === taskId);
     const nextState = !currentState;
     setOptimisticCompleted((prev) => ({ ...prev, [taskId]: nextState }));
     try {
       await toggleTask(taskId, nextState);
+      if (targetTask && activeGoogleToken) {
+        void pushTaskToggleToGoogle(activeGoogleToken, refreshGoogleToken, targetTask, nextState);
+      }
       refreshData();
-    } catch (e) {
+    } catch {
       setOptimisticCompleted((prev) => {
         const copy = { ...prev };
         delete copy[taskId];
@@ -201,8 +209,13 @@ export const TasksPage: React.FC = () => {
     const trimmed = newTaskInput.trim();
     if (!trimmed) return;
     setNewTaskInput('');
-    await createTask(trimmed, resolveTargetDate(), resolveTargetCategory());
+    const created = await createTask(trimmed, resolveTargetDate(), resolveTargetCategory());
     refreshData();
+    if (activeGoogleToken && user?.id) {
+      void pushNewTaskToGoogle(activeGoogleToken, refreshGoogleToken, user.id, created).then(() =>
+        refreshData()
+      );
+    }
   };
 
   const handleQuickAddKeyDown = (e: React.KeyboardEvent) => {

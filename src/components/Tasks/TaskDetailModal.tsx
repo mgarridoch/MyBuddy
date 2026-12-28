@@ -18,6 +18,8 @@ import {
 import { format, addDays } from 'date-fns';
 import type { Task } from '../../types';
 import { updateTaskDetails, deleteTask } from '../../services/dailyService';
+import { pushTaskDeleteToGoogle, pushTaskUpdateToGoogle } from '../../services/googleSyncService';
+import { useAuth } from '../../context/AuthContext';
 import { useData } from '../../context/DataContext';
 import './TaskDetailModal.css';
 
@@ -30,6 +32,8 @@ interface Props {
 
 export const TaskDetailModal: React.FC<Props> = ({ task, isOpen, onClose, onSuccess }) => {
   const { allTasks } = useData();
+  const { session, user, googleToken, refreshGoogleToken } = useAuth();
+  const activeGoogleToken = googleToken || session?.provider_token;
 
   // Estados del formulario (siempre declarados antes del return condicional)
   const [title, setTitle] = useState('');
@@ -84,15 +88,31 @@ export const TaskDetailModal: React.FC<Props> = ({ task, isOpen, onClose, onSucc
       const completedAt = completed
         ? task.completed_at || new Date().toISOString()
         : null;
+      const cleanTitle = title.trim();
+      const cleanDesc = description.trim() ? description.trim() : null;
+      const cleanDate = date ? date : null;
+      const cleanCategory = category.trim() ? category.trim() : 'Inbox';
 
       await updateTaskDetails(task.id, {
-        title: title.trim(),
-        description: description.trim() ? description.trim() : null,
-        date: date ? date : null,
-        category: category.trim() ? category.trim() : 'Inbox',
+        title: cleanTitle,
+        description: cleanDesc,
+        date: cleanDate,
+        category: cleanCategory,
         completed,
         completed_at: completedAt,
       });
+
+      if (activeGoogleToken && user?.id) {
+        await pushTaskUpdateToGoogle(activeGoogleToken, refreshGoogleToken, user.id, {
+          ...task,
+          title: cleanTitle,
+          description: cleanDesc,
+          date: cleanDate,
+          category: cleanCategory,
+          completed,
+          completed_at: completedAt,
+        });
+      }
 
       onSuccess();
       onClose();
@@ -108,9 +128,12 @@ export const TaskDetailModal: React.FC<Props> = ({ task, isOpen, onClose, onSucc
     if (!confirm('¿Eliminar esta tarea definitivamente?')) return;
     try {
       await deleteTask(task.id);
+      if (activeGoogleToken) {
+        void pushTaskDeleteToGoogle(activeGoogleToken, refreshGoogleToken, task);
+      }
       onSuccess();
       onClose();
-    } catch (e) {
+    } catch {
       alert('Error eliminando tarea');
     }
   };

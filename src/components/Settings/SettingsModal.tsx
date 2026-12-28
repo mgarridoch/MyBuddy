@@ -25,7 +25,15 @@ type Tab = 'general' | 'calendar' | 'sports' | 'stats';
 
 export const SettingsModal: React.FC<Props> = ({ isOpen, onClose }) => {
   const { session, googleToken, user, signOut } = useAuth();
-  const { appSettings, updateAppSettings, refreshData, reconnectGoogleCalendar } = useData();
+  const {
+    appSettings,
+    updateAppSettings,
+    refreshData,
+    reconnectGoogleCalendar,
+    isSyncingGoogleTasks,
+    googleTasksSyncedAt,
+    syncGoogleTasksNow,
+  } = useData();
 
   const activeGoogleToken = googleToken || session?.provider_token;
 
@@ -77,7 +85,7 @@ export const SettingsModal: React.FC<Props> = ({ isOpen, onClose }) => {
               active={activeTab === 'calendar'}
               onClick={() => setActiveTab('calendar')}
               icon={<Calendar size={17} />}
-              label="Calendario"
+              label="Google"
             />
             <SidebarBtn
               active={activeTab === 'sports'}
@@ -164,12 +172,12 @@ export const SettingsModal: React.FC<Props> = ({ isOpen, onClose }) => {
               </div>
             )}
 
-            {/* 2. CALENDARIO */}
+            {/* 2. GOOGLE (CALENDARIO + TASKS / GEMINI) */}
             {activeTab === 'calendar' && (
               <div className="settings-section-stack">
                 <div className="settings-header-flex">
                   <h2 className="settings-h2" style={{ marginBottom: 0, borderBottom: 'none' }}>
-                    Calendarios de Google
+                    Google Calendar y Tasks
                   </h2>
                   <button
                     type="button"
@@ -177,14 +185,41 @@ export const SettingsModal: React.FC<Props> = ({ isOpen, onClose }) => {
                     onClick={reconnectGoogleCalendar}
                   >
                     <RefreshCw size={14} />
-                    <span>Resincronizar</span>
+                    <span>Reconectar</span>
                   </button>
+                </div>
+
+                {/* Bloque de estado Google Tasks (Gemini) */}
+                <div className="settings-card-group">
+                  <p className="settings-subtitle">Google Tasks y Gemini</p>
+                  <p className="settings-desc">
+                    {activeGoogleToken
+                      ? googleTasksSyncedAt
+                        ? `Sincronizado (Inbox + "Rutinas") · Último sync ${new Date(
+                            googleTasksSyncedAt
+                          ).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`
+                        : 'Conectado · Sincroniza tus tareas pendientes (Inbox/Carpetas) y la lista "Rutinas".'
+                      : 'Conecta tu cuenta de Google para sincronizar tus tareas y rutinas con Gemini.'}
+                  </p>
+                  {activeGoogleToken && (
+                    <button
+                      type="button"
+                      className="sync-google-btn primary"
+                      disabled={isSyncingGoogleTasks}
+                      onClick={() => void syncGoogleTasksNow({ migrateUnlinkedPending: true })}
+                    >
+                      <RefreshCw size={14} />
+                      <span>
+                        {isSyncingGoogleTasks ? 'Sincronizando...' : 'Sincronizar Google Tasks ahora'}
+                      </span>
+                    </button>
+                  )}
                 </div>
 
                 {!activeGoogleToken ? (
                   <div className="settings-card-group">
                     <p className="settings-desc">
-                      La sesión de Google Calendar expiró. Conéctala para elegir qué calendarios ver.
+                      La sesión de Google expiró. Conéctala para ver tus calendarios y sincronizar Tasks.
                     </p>
                     <button
                       type="button"
@@ -192,7 +227,7 @@ export const SettingsModal: React.FC<Props> = ({ isOpen, onClose }) => {
                       onClick={reconnectGoogleCalendar}
                     >
                       <RefreshCw size={15} />
-                      <span>Conectar Google Calendar</span>
+                      <span>Conectar con Google</span>
                     </button>
                   </div>
                 ) : loadingCal ? (

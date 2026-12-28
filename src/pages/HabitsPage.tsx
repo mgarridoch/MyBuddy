@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { format } from 'date-fns';
 import { ArrowLeft, Plus, Check, X, Sparkles, CalendarCheck2 } from 'lucide-react';
 import { DashboardLayout } from '../components/DashboardLayout';
 import { HabitRow } from '../components/Habits/HabitRow';
@@ -9,6 +10,11 @@ import {
   updateHabitFrequency,
   updateHabitName,
 } from '../services/habitService';
+import {
+  pushHabitDeleteToGoogle,
+  pushHabitUpsertToGoogle,
+} from '../services/googleSyncService';
+import { useAuth } from '../context/AuthContext';
 import { useData } from '../context/DataContext';
 import './HabitsPage.css';
 
@@ -24,7 +30,9 @@ const DAYS_REF = [
 
 export const HabitsPage: React.FC = () => {
   const navigate = useNavigate();
-  const { habits, refreshData } = useData();
+  const { habits, habitLogs, refreshData } = useData();
+  const { session, user, googleToken, refreshGoogleToken } = useAuth();
+  const activeGoogleToken = googleToken || session?.provider_token;
 
   // Estado local optimista para que los clicks en L M X J V S D sean en 0ms
   const [optimisticFreq, setOptimisticFreq] = useState<Record<number, number[]>>({});
@@ -45,6 +53,11 @@ export const HabitsPage: React.FC = () => {
       frequency: optimisticFreq[h.id] ?? h.frequency,
     }));
 
+  const isHabitDoneToday = (habitId: number) => {
+    const todayStr = format(new Date(), 'yyyy-MM-dd');
+    return habitLogs.some((l) => l.habit_id === habitId && l.date === todayStr);
+  };
+
   // --- CREAR NUEVA RUTINA ---
   const handleSaveNew = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
@@ -52,12 +65,21 @@ export const HabitsPage: React.FC = () => {
 
     setIsSavingNew(true);
     try {
-      await createHabit(newName.trim(), [...newFrequency].sort());
+      const created = await createHabit(newName.trim(), [...newFrequency].sort());
       setNewName('');
       setNewFrequency([1, 2, 3, 4, 5]);
       setIsCreating(false);
       await refreshData();
-    } catch (error) {
+      if (activeGoogleToken && user?.id) {
+        void pushHabitUpsertToGoogle(
+          activeGoogleToken,
+          refreshGoogleToken,
+          user.id,
+          created,
+          false
+        ).then(() => refreshData());
+      }
+    } catch {
       alert('Error guardando rutina');
     } finally {
       setIsSavingNew(false);
@@ -81,6 +103,15 @@ export const HabitsPage: React.FC = () => {
 
     try {
       await updateHabitFrequency(habitId, newFreq);
+      if (activeGoogleToken && user?.id) {
+        void pushHabitUpsertToGoogle(
+          activeGoogleToken,
+          refreshGoogleToken,
+          user.id,
+          { ...habitToUpdate, frequency: newFreq },
+          isHabitDoneToday(habitId)
+        );
+      }
       refreshData();
     } catch (error) {
       console.error('Error actualizando frecuencia:', error);
@@ -96,10 +127,20 @@ export const HabitsPage: React.FC = () => {
   const handleRename = async (habitId: number, updatedName: string) => {
     const clean = updatedName.trim();
     if (!clean) return;
+    const habitToUpdate = visibleHabits.find((h) => h.id === habitId);
 
     setOptimisticNames((prev) => ({ ...prev, [habitId]: clean }));
     try {
       await updateHabitName(habitId, clean);
+      if (habitToUpdate && activeGoogleToken && user?.id) {
+        void pushHabitUpsertToGoogle(
+          activeGoogleToken,
+          refreshGoogleToken,
+          user.id,
+          { ...habitToUpdate, name: clean },
+          isHabitDoneToday(habitId)
+        );
+      }
       refreshData();
     } catch (error) {
       console.error('Error renombrando:', error);
@@ -114,12 +155,21 @@ export const HabitsPage: React.FC = () => {
   // --- ELIMINAR ---
   const handleDelete = async (habitId: number) => {
     if (!confirm('¿Eliminar esta rutina? Perderás el historial de días completados.')) return;
+    const habitToDelete = habits.find((h) => h.id === habitId);
 
     setDeletedIds((prev) => [...prev, habitId]);
     try {
       await deleteHabit(habitId);
+      if (habitToDelete && activeGoogleToken && user?.id) {
+        void pushHabitDeleteToGoogle(
+          activeGoogleToken,
+          refreshGoogleToken,
+          user.id,
+          habitToDelete
+        );
+      }
       refreshData();
-    } catch (error) {
+    } catch {
       setDeletedIds((prev) => prev.filter((id) => id !== habitId));
     }
   };
