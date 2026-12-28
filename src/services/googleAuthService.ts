@@ -65,3 +65,39 @@ export const requestFreshGoogleAccessToken = async (): Promise<RefreshedGoogleTo
 
   return inFlightRefreshPromise;
 };
+
+export const getStoredRoutineListId = async (userId: string): Promise<string | null> => {
+  if (!userId) return null;
+
+  const { data, error } = await supabase
+    .from('user_google_tokens')
+    .select('tasks_routine_list_id')
+    .eq('user_id', userId)
+    .maybeSingle();
+
+  if (error) {
+    console.warn('No se pudo leer tasks_routine_list_id:', error.message);
+    return null;
+  }
+
+  return data?.tasks_routine_list_id ?? null;
+};
+
+export const saveStoredRoutineListId = async (
+  userId: string,
+  listId: string
+): Promise<void> => {
+  if (!userId || !listId) return;
+
+  const { error } = await supabase
+    .from('user_google_tokens')
+    .update({
+      tasks_routine_list_id: listId,
+      updated_at: new Date().toISOString(),
+    })
+    .eq('user_id', userId);
+
+  if (error) {
+    console.warn('No se pudo guardar tasks_routine_list_id:', error.message);
+  }
+};

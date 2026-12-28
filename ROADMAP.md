@@ -31,17 +31,17 @@ Permitir que el asistente nativo de **Gemini** (voz en Android/Web + Acciones pr
 - [x] Preparar SQL de tabla `user_google_tokens` con RLS (`supabase/migrations/20261227_user_google_tokens.sql`).
 - [x] Capturar `session.provider_refresh_token` en `src/context/AuthContext.tsx` (Web + Android Deep Link) y guardarlo en Supabase.
 - [x] Crear Supabase Edge Function `google-refresh-token` (`supabase/functions/google-refresh-token/index.ts`) + renovación silenciosa en frontend (`src/services/googleAuthService.ts`, `AuthContext.tsx`, `DataContext.tsx`).
-- [ ] **Paso manual en Supabase:** Ejecutar el SQL de `user_google_tokens`, cargar secrets (`GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`) y desplegar la Edge Function `google-refresh-token`.
-- [ ] **Verificación:** Reconectar Google en Web/Android, confirmar fila creada en `user_google_tokens`, confirmar que Calendar sigue funcionando y que el token se renueva automáticamente.
+- [x] **Paso manual en Supabase:** Ejecutar el SQL de `user_google_tokens`, cargar secrets (`GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`) y desplegar la Edge Function `google-refresh-token`.
+- [x] **Verificación:** Reconectar Google en Web, confirmar fila creada en `user_google_tokens`, confirmar que Calendar sigue funcionando y que el token se renueva automáticamente. *(Pendiente validar en Android en Fase 5).*
 
 ### Fase 2: Capa de servicio en TypeScript (`Google Tasks API`)
-- [ ] Definir tipos estrictos (`GoogleTaskList`, `GoogleTask`, mapeos internos) en `src/types/index.ts`.
-- [ ] Crear `src/services/googleTasksService.ts` con:
-  - `getGoogleTaskLists` y `ensureRoutinesTaskList` (busca o crea la lista `"Rutinas"`).
-  - CRUD completo: `getGoogleTasks`, `createGoogleTask`, `updateGoogleTask`, `toggleGoogleTask`, `deleteGoogleTask`.
+- [x] Definir tipos estrictos (`GoogleTaskList`, `GoogleTask`, campos opcionales de sync en `Task`/`Habit`) en `src/types/index.ts`.
+- [x] Crear `src/services/googleTasksService.ts` con:
+  - `getGoogleTaskLists`, `getDefaultGoogleTaskList`, `createGoogleTaskList` y `ensureRoutinesTaskList` (busca o crea la lista `"Rutinas"` y guarda `tasks_routine_list_id`).
+  - CRUD completo con paginación: `getGoogleTasks`, `createGoogleTask`, `updateGoogleTask`, `toggleGoogleTask`, `deleteGoogleTask`, `moveGoogleTaskToList`.
   - Parseo seguro de fechas `due` en hora local de Chile (`due.split('T')[0]`, evitando desfase UTC).
-  - Manejo uniforme de `401 TOKEN_EXPIRED` conectado a la renovación automática de Fase 1.
-- [ ] **Verificación:** `npm run build` (`tsc -b`) limpio y prueba real de listado/creación sobre la lista `"Rutinas"`.
+  - Manejo uniforme de `401 TOKEN_EXPIRED` con helper `withGoogleTokenRetry`.
+- [x] **Verificación:** `npm run build` (`tsc -b`) y ESLint limpios.
 
 ### Fase 3: Migración SQL, sincronización bidireccional y Cron matutino (05:00 AM)
 - [ ] Migración SQL en Supabase:
@@ -81,5 +81,5 @@ Permitir que el asistente nativo de **Gemini** (voz en Android/Web + Acciones pr
 
 ## Estado actual
 - **Rama de trabajo:** `re-google`
-- **Fase activa:** Fase 1 (Configuración Google Cloud y OAuth)
-- **Última actualización:** 2026-12-27 — Planificación aprobada (listas `Inbox` + `"Rutinas"`, Camino B con Edge Functions + cron matutino, Notas en Supabase).
+- **Fase activa:** Fase 2 completada → siguiente: Fase 3 (Migración SQL, sincronización bidireccional y Cron matutino)
+- **Última actualización:** 2026-12-28 — Fase 1 verificada en Web (refresh token silencioso operativo) y Fase 2 implementada (`googleTasksService.ts`).

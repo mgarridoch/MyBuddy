@@ -5,6 +5,8 @@ export interface Habit {
   frequency: number[]; // Array de días [1, 2, 3...]
   color?: string;
   created_at?: string;
+  google_task_id?: string | null;
+  google_synced_date?: string | null;
 }
 
 export interface HabitLog {
@@ -26,6 +28,34 @@ export interface Task {
   description?: string | null;
   category: string;
   completed_at?: string | null;
+  google_task_id?: string | null;
+  google_list_id?: string | null;
+  google_updated_at?: string | null;
+}
+
+export type GoogleTaskStatus = 'needsAction' | 'completed';
+
+export interface GoogleTaskList {
+  id: string;
+  title: string;
+  updated?: string;
+  isDefault: boolean;
+}
+
+export interface GoogleTask {
+  id: string;
+  listId: string;
+  listTitle: string;
+  title: string;
+  notes: string | null;
+  status: GoogleTaskStatus;
+  dueDate: string | null; // YYYY-MM-DD extraído sin conversión UTC
+  completedAt: string | null;
+  updatedAt: string;
+  parent: string | null;
+  position?: string;
+  hidden: boolean;
+  deleted: boolean;
 }
 
 export interface DayNote {
