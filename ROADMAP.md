@@ -63,12 +63,12 @@ Permitir que el asistente nativo de **Gemini** (voz en Android/Web + Acciones pr
   - `src/pages/Tasks/TasksPage.tsx` y `src/components/Tasks/TaskDetailModal.tsx` (tareas, carpetas/listas, fechas y borrado).
   - `src/pages/HabitsPage.tsx` (crear, renombrar, cambiar frecuencia o eliminar rutinas reflejado en la lista `"Rutinas"`).
 - [x] Actualizar indicadores de conexión/estado y botón de sincronización manual en `src/components/Settings/SettingsModal.tsx` (pestaña `Google`).
-- [ ] **Verificación:** Probar flujo completo en Web (crear/editar/completar tareas y rutinas desde MyBuddy y desde Google Tasks web) y validar despliegue preview en Vercel.
+- [x] **Verificación:** Flujo bidireccional probado y validado en Web (MyBuddy ↔ Google Tasks casi instantáneo).
 
 ### Fase 5: Sincronización fluida con Widgets de Android
-- [ ] Agregar listener `appStateChange` (`isActive: true`) en `src/context/DataContext.tsx` para refrescar desde Google Tasks automáticamente al volver a MyBuddy después de usar Gemini.
-- [ ] Verificar que `src/services/widgetBridge.ts` actualice `mybuddy_widget_snapshot` con el nuevo estado y `MainActivity` repinte `MyBuddyDayWidget`.
-- [ ] **Verificación en celular:** `npm run build && npx cap sync android` → recompilar en Android Studio → marcar una rutina/tarea fuera de MyBuddy → abrir y minimizar MyBuddy → confirmar actualización del widget **Mi Día**.
+- [x] Agregar listener `appStateChange` (`isActive: true`) en `src/context/DataContext.tsx` (cooldown 5s + detección de cambio de día en RAM + polling suave cada 2 min en primer plano) para refrescar desde Google Tasks automáticamente al volver a MyBuddy tras usar Gemini.
+- [x] Verificado el flujo `DataContext` → `widgetBridge.ts` (`mybuddy_widget_snapshot`) → `MainActivity.onPause()` / `onResume()` → `MyBuddyDayWidget`.
+- [ ] **Verificación en celular:** `git pull origin re-google` → `npm run build && npx cap sync android` → recompilar en Android Studio → marcar una rutina/tarea fuera de MyBuddy (Google Tasks o Gemini) → abrir y minimizar MyBuddy → confirmar actualización del widget **Mi Día**.
 
 ### Fase 6: Pruebas end-to-end con Gemini nativo y Acciones Programadas
 - [ ] Conectar extensión **Google Workspace / Google Tasks** en la app de Gemini (misma cuenta Google).
@@ -82,5 +82,5 @@ Permitir que el asistente nativo de **Gemini** (voz en Android/Web + Acciones pr
 
 ## Estado actual
 - **Rama de trabajo:** `re-google`
-- **Fase activa:** Fase 4 implementada (lista para probar en Web) → siguiente: Fase 5 (Android `appStateChange` + widgets)
-- **Última actualización:** 2026-12-28 — Fase 3 verificada (`tasksCreated: 9` en `"Rutinas"`) y Fase 4 conectada en toda la UI Web.
+- **Fase activa:** Fase 5 lista para probar en Android → siguiente: Fase 6 (Pruebas end-to-end con Gemini y Acción Programada)
+- **Última actualización:** 2026-12-28 — Fase 4 verificada en Web y Fase 5 implementada (`appStateChange` + cambio de día en RAM + polling suave).

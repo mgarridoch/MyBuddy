@@ -1,6 +1,7 @@
 import React, { createContext, useContext, useState, useEffect, useRef, useCallback } from 'react';
 import { startOfMonth, endOfMonth, startOfWeek, endOfWeek, format, isSameMonth } from 'date-fns';
 import { Capacitor } from '@capacitor/core';
+import { App as CapApp } from '@capacitor/app';
 import { useAuth } from './AuthContext';
 import { getMyHabits, getRangeLogs } from '../services/habitService';
 import { getTasksRange, getNotesRange, getAllTasks } from '../services/dailyService';
@@ -16,7 +17,8 @@ import { supabase } from '../services/supabase';
 const THEME_CACHE_KEY = 'mybuddy_theme_cache';
 const GOOGLE_EVENTS_CACHE_KEY = 'mybuddy_google_events_cache';
 const GTASKS_MIGRATED_PREFIX = 'mybuddy_gtasks_migrated_';
-const GTASKS_AUTO_SYNC_COOLDOWN_MS = 20_000;
+const GTASKS_RESUME_COOLDOWN_MS = 5_000;
+const GTASKS_FOREGROUND_POLL_MS = 120_000;
 
 const readCachedGoogleEvents = (): GoogleEventDisplay[] => {
   try {
@@ -322,20 +324,63 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     syncGoogleTasksNow,
   ]);
 
-  // Al volver a la pestaña de MyBuddy (por ejemplo tras usar Gemini), refresca Google Tasks con cooldown
+  const lastActiveDateStrRef = useRef(format(new Date(), 'yyyy-MM-dd'));
+
+  // Al volver a la pestaña (Web) o a la app en primer plano (Android tras usar Gemini),
+  // detecta cambio de día en RAM y sincroniza Google Tasks + Widgets automáticamente
   useEffect(() => {
-    const handleVisibilityChange = () => {
-      if (document.visibilityState !== 'visible') return;
-      if (!hasLoadedTodayData) return;
+    const handleForegroundResume = () => {
+      if (!user?.id || !hasLoadedTodayData) return;
+
+      const now = new Date();
+      const currentTodayStr = format(now, 'yyyy-MM-dd');
+      const dayChangedInRam = currentTodayStr !== lastActiveDateStrRef.current;
+
+      if (dayChangedInRam) {
+        lastActiveDateStrRef.current = currentTodayStr;
+        setCurrentMonthView((prev) => (isSameMonth(prev, now) ? prev : now));
+        void latestLoadMonthDataRef.current().then(() =>
+          syncGoogleTasksNow({ migrateUnlinkedPending: false })
+        );
+        return;
+      }
+
       const elapsed = Date.now() - lastGoogleTasksSyncMsRef.current;
-      if (elapsed >= GTASKS_AUTO_SYNC_COOLDOWN_MS) {
+      if (elapsed >= GTASKS_RESUME_COOLDOWN_MS) {
         void syncGoogleTasksNow({ migrateUnlinkedPending: false });
       }
     };
 
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'visible') {
+        handleForegroundResume();
+      }
+    };
+
     document.addEventListener('visibilitychange', handleVisibilityChange);
-    return () => document.removeEventListener('visibilitychange', handleVisibilityChange);
-  }, [hasLoadedTodayData, syncGoogleTasksNow]);
+
+    let appStateListener: ReturnType<typeof CapApp.addListener> | null = null;
+    if (Capacitor.isNativePlatform()) {
+      appStateListener = CapApp.addListener('appStateChange', ({ isActive }) => {
+        if (isActive) {
+          handleForegroundResume();
+        }
+      });
+    }
+
+    // Polling suave cada 2 min solo mientras la app/pestaña está visible (ej. PC abierto + comando a Gemini en celular)
+    const pollInterval = window.setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        handleForegroundResume();
+      }
+    }, GTASKS_FOREGROUND_POLL_MS);
+
+    return () => {
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+      appStateListener?.then((l) => l.remove());
+      clearInterval(pollInterval);
+    };
+  }, [user?.id, hasLoadedTodayData, syncGoogleTasksNow]);
 
   useEffect(() => {
     if (appSettings.theme === 'dark') {
