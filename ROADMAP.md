@@ -44,16 +44,17 @@ Permitir que el asistente nativo de **Gemini** (voz en Android/Web + Acciones pr
 - [x] **Verificación:** `npm run build` (`tsc -b`) y ESLint limpios.
 
 ### Fase 3: Migración SQL, sincronización bidireccional y Cron matutino (05:00 AM)
-- [ ] Migración SQL en Supabase:
-  - `tasks`: agregar columnas `google_task_id TEXT`, `google_list_id TEXT`, `google_updated_at TIMESTAMPTZ`.
-  - `habits`: agregar columnas `google_task_id TEXT`, `google_synced_date DATE`.
-- [ ] Crear `src/services/googleSyncService.ts` con lógica de sincronización bidireccional sin duplicados:
-  - **Tareas:** merge entre Google Tasks (`@default` ↔ `Inbox` + otras listas ↔ carpetas) y caché en Supabase `tasks`.
-  - **Rutinas:** consolidar en `habit_logs` cualquier rutina completada en Google Tasks y reflejar en `"Rutinas"` las rutinas que tocan hoy.
-- [ ] Flujo único de migración inicial para subir tus tareas **pendientes** actuales de Supabase a Google Tasks (dejando las completadas antiguas solo como historial en Supabase).
-- [ ] Crear Supabase Edge Function `daily-routines-reset` + tarea `pg_cron` (05:00 AM Chile / `08:00` o `09:00 UTC` según horario de invierno/verano):
-  - Lee `"Rutinas"` en Google Tasks → guarda en `habit_logs` lo que marcaste ayer desde Gemini → reinicia `"Rutinas"` (`status: "needsAction"`, `due: hoy`) con las rutinas que tocan hoy según `habits.frequency`.
-- [ ] **Verificación:** Probar sync sin duplicados creando/completando en Google Tasks web y confirmar que el calendario mensual (`CalendarGrid`) conserva el historial diario.
+- [x] Migración SQL preparada en `supabase/migrations/20261228_google_tasks_sync.sql`:
+  - `tasks`: columnas `google_task_id`, `google_list_id`, `google_updated_at` + índice único anti-duplicados.
+  - `habits`: columnas `google_task_id`, `google_synced_date` + índice único anti-duplicados.
+  - `habit_logs`: deduplicación + índice único `(habit_id, date)` y `upsert` seguro en `src/services/habitService.ts`.
+- [x] Creado `src/services/googleSyncService.ts` con sincronización bidireccional sin duplicados:
+  - **Tareas:** merge entre Google Tasks (`@default` ↔ `Inbox` + otras listas ↔ carpetas) y espejo/caché en Supabase `tasks`, más migración de tareas pendientes locales (`migratePendingLocalTasksToGoogle`).
+  - **Rutinas:** consolida en `habit_logs` checks hechos en Gemini/Google Tasks, reinicia las rutinas de HOY y mueve las que no tocan hoy a su próximo día programado.
+  - Helpers de escritura directa (`pushNewTaskToGoogle`, `pushTaskToggleToGoogle`, `pushHabitToggleToGoogle`, etc.) listos para la Fase 4.
+- [x] Creada Supabase Edge Function `daily-routines-reset` (`supabase/functions/daily-routines-reset/index.ts`) en horario `America/Santiago` + plantilla `pg_cron` (`supabase/migrations/20261228_daily_routines_cron.sql`).
+- [ ] **Paso manual en Supabase:** Ejecutar `20261228_google_tasks_sync.sql`, agregar secret `CRON_SECRET`, desplegar `daily-routines-reset` y programar `20261228_daily_routines_cron.sql`.
+- [ ] **Verificación:** Ejecutar `daily-routines-reset` manualmente (o al conectar Fase 4) y confirmar lista `"Rutinas"` creada sin duplicados y calendario mensual intacto.
 
 ### Fase 4: Integración en UI Web (`DataContext`, `DayPanel`, `TasksPage`, `HabitsPage`)
 - [ ] Conectar `googleSyncService` en `src/context/DataContext.tsx` manteniendo carga instantánea desde Supabase + sync en segundo plano con Google Tasks.
@@ -81,5 +82,5 @@ Permitir que el asistente nativo de **Gemini** (voz en Android/Web + Acciones pr
 
 ## Estado actual
 - **Rama de trabajo:** `re-google`
-- **Fase activa:** Fase 2 completada → siguiente: Fase 3 (Migración SQL, sincronización bidireccional y Cron matutino)
-- **Última actualización:** 2026-12-28 — Fase 1 verificada en Web (refresh token silencioso operativo) y Fase 2 implementada (`googleTasksService.ts`).
+- **Fase activa:** Fase 3 (código listo, pendiente ejecutar SQL + desplegar `daily-routines-reset` en Supabase) → siguiente: Fase 4 (Integración UI Web)
+- **Última actualización:** 2026-12-28 — Fase 3 implementada (SQL migraciones, `googleSyncService.ts` y Edge Function `daily-routines-reset`).

@@ -46,7 +46,7 @@ export const getDayLogs = async (date: Date) => {
 
   if (error) throw error;
   // Retornamos solo los IDs de los hábitos completados ese día
-  return data.map((log: any) => log.habit_id) as number[];
+  return data.map((log: { habit_id: number }) => log.habit_id);
 };
 
 // 5. MARCAR/DESMARCAR (TOGGLE) RUTINA
@@ -54,10 +54,12 @@ export const toggleHabitLog = async (habitId: number, date: Date, isCompleted: b
   const dateStr = format(date, 'yyyy-MM-dd');
 
   if (isCompleted) {
-    // Si se marcó -> Insertamos registro
+    // Si se marcó -> Upsert seguro contra duplicados (coexiste con sync de Gemini/cron)
     const { error } = await supabase
       .from('habit_logs')
-      .insert([{ habit_id: habitId, date: dateStr, completed: true }]);
+      .upsert([{ habit_id: habitId, date: dateStr, completed: true }], {
+        onConflict: 'habit_id,date',
+      });
     if (error) throw error;
   } else {
     // Si se desmarcó -> Borramos registro
