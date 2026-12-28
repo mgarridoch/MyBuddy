@@ -68,19 +68,18 @@ Permitir que el asistente nativo de **Gemini** (voz en Android/Web + Acciones pr
 ### Fase 5: Sincronización fluida con Widgets de Android
 - [x] Agregar listener `appStateChange` (`isActive: true`) en `src/context/DataContext.tsx` (cooldown 5s + detección de cambio de día en RAM + polling suave cada 2 min en primer plano) para refrescar desde Google Tasks automáticamente al volver a MyBuddy tras usar Gemini.
 - [x] Verificado el flujo `DataContext` → `widgetBridge.ts` (`mybuddy_widget_snapshot`) → `MainActivity.onPause()` / `onResume()` → `MyBuddyDayWidget`.
-- [ ] **Verificación en celular:** `git pull origin re-google` → `npm run build && npx cap sync android` → recompilar en Android Studio → marcar una rutina/tarea fuera de MyBuddy (Google Tasks o Gemini) → abrir y minimizar MyBuddy → confirmar actualización del widget **Mi Día**.
+- [x] **Verificación en celular:** Validado en Android (widgets + sync al volver desde Gemini funcionando correctamente).
 
 ### Fase 6: Pruebas end-to-end con Gemini nativo y Acciones Programadas
-- [ ] Conectar extensión **Google Workspace / Google Tasks** en la app de Gemini (misma cuenta Google).
-- [ ] Probar por voz:
-  - *"¿Qué me falta hoy en Rutinas y en mis tareas?"*
-  - *"Agrega comprar café mañana a mis tareas"* → verificar que aparece en `Inbox` de MyBuddy.
-  - *"Marca Pasear a Zowie como completada en Rutinas"* → verificar que sube el contador `X/4` en MyBuddy y su widget.
-- [ ] Configurar **Acción programada** matutina en Gemini (ej. 08:30 AM) leyendo Calendar + Google Tasks (`Mis tareas` + `Rutinas`) y validar al día siguiente que el cron de las 05:00 AM reinició `"Rutinas"` antes del resumen.
+- [x] Conectar extensión **Google Workspace / Google Tasks** en la app de Gemini (misma cuenta Google).
+- [x] Probar por voz / chat con Gemini (leer pendientes, crear tarea y completar rutina en `"Rutinas"` reflejado en MyBuddy y widget **Mi Día**).
+- [x] Configurar las 3 **Acciones programadas** en Gemini integradas con Calendar + Google Tasks (`Mis tareas` + `"Rutinas"`): matutina (`8:30 AM`), cierre nocturno (`9:30 PM`) y semanal (`Domingo 7:00 PM`).
+- [ ] **Validación mañana (tras 05:00 AM Chile):** Confirmar en `cron.job_run_details` (y en el resumen de Gemini de las `8:30 AM`) que `daily-routines-reset` consolidó `habit_logs` de hoy y reinició `"Rutinas"` automáticamente.
+- [ ] **Salida a producción:** Mergear `re-google` → `main` para publicar en Vercel (`www.mybuddy.cl`).
 
 ---
 
 ## Estado actual
 - **Rama de trabajo:** `re-google`
-- **Fase activa:** Fase 5 lista para probar en Android → siguiente: Fase 6 (Pruebas end-to-end con Gemini y Acción Programada)
-- **Última actualización:** 2026-12-28 — Fase 4 verificada en Web y Fase 5 implementada (`appStateChange` + cambio de día en RAM + polling suave).
+- **Fase activa:** Fase 6 casi completa (solo falta validar la primera corrida automática del cron a las 05:00 AM y mergear a `main`)
+- **Última actualización:** 2026-12-28 — Fases 1 a 5 y pruebas de voz con Gemini validadas en Web y Android; prompts de las 3 Acciones Programadas actualizados.
